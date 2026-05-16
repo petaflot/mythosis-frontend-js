@@ -1,130 +1,108 @@
 // vim: noet ts=4 number
 
 document.addEventListener("DOMContentLoaded", () => {
-    console.log("DOM fully loaded, JS ready");
-
     const matrixDiv = document.getElementById('matrix');
-    const nextBtn = document.getElementById('nextBtn');
-    const prevBtn = document.getElementById('prevBtn');
-    const autoToggle = document.getElementById('autoToggle');
     const genBtn = document.getElementById('genBtn');
+    const nextBtn = document.getElementById('nextBtn');
     const charPopup = document.getElementById('charPopup');
 
     const CHAR_SET = ['A','B','C','D'];
-    let history = [];
-    let autoMode = false;
-    let timer = null;
+    const historySize = 12;
 
-    // Keep track of editable line
+    let currentEditableLine = null; // row index of current editable line
     let editableLineSpanSet = new Set();
-    let editableLineDiv = null;
 
-    // WebSocket
     const ws = new WebSocket(`ws://${location.host}/ws`);
     ws.onopen = () => console.log("Connected to backend");
     ws.onclose = () => console.log("Disconnected");
 
     ws.onmessage = (event) => {
-        const output = event.data;
-        // Add server line ABOVE previous backend lines (new top)
-        addMatrixLineAboveHistory(output);
+        addNewLine(event.data); // backend line becomes newest
     };
 
-    // --- Helpers ---
     function createMatrixLine(line, editable=false){
         const lineDiv = document.createElement('div');
         lineDiv.className = 'matrix-line';
         if(editable) lineDiv.classList.add('editable-line');
 
-        for(let i=0;i<line.length;i++){
+        const prefix = editable ? '> ' : '  ';
+        const text = prefix + line;
+
+        for(let col = 0; col < text.length; col++){
             const charSpan = document.createElement('span');
             charSpan.className = 'matrix-char';
-            charSpan.textContent = line[i];
-            charSpan.dataset.index = i;
+            charSpan.textContent = text[col];
 
-            if(editable){
-                charSpan.onclick = (e) => {
-                    console.log(`Char clicked: index=${i}, value=${line[i]}`);
-                    showCharPopup(e, charSpan);
-                };
-            }
-
+            charSpan.onclick = (e) => onCharClick(e, lineDiv, col);
             lineDiv.appendChild(charSpan);
         }
+
         return lineDiv;
     }
 
-    // Make line editable at top
-    function setEditableLine(line){
-        // Remove previous editable highlight
-        if(editableLineDiv){
-            editableLineDiv.classList.remove('editable-line');
-            editableLineSpanSet.clear();
-        }
+    function onCharClick(event, lineDiv, col){
+        const rowIndex = Array.from(matrixDiv.children).indexOf(lineDiv);
 
-        const lineDiv = createMatrixLine(line, true);
-        editableLineDiv = lineDiv;
-        editableLineSpanSet = new Set(Array.from(lineDiv.children));
-
-        // Insert at top of matrix
-        if(matrixDiv.firstChild){
-            matrixDiv.insertBefore(lineDiv, matrixDiv.firstChild);
+        if(currentEditableLine === rowIndex){
+            // only open popup for editable line
+            const editableSpans = Array.from(lineDiv.children).slice(2);
+            if(col >= 2) showCharPopup(event, lineDiv.children[col]);
         } else {
-            matrixDiv.appendChild(lineDiv);
+            // clicked a different line → make it the new editable
+            setEditableRow(rowIndex);
         }
-
-        // Highlight line automatically
-        editableLineDiv.classList.add('editable-line');
+        console.log(`row: ${rowIndex}, col: ${col}`);
     }
 
-    // Add server line ABOVE previously sent lines
-    function addMatrixLineAboveHistory(line){
-        const lineDiv = createMatrixLine(line, false);
-        if(editableLineDiv){
-            // insert just below editable line
-            if(editableLineDiv.nextSibling){
-                matrixDiv.insertBefore(lineDiv, editableLineDiv.nextSibling);
-            } else {
-                matrixDiv.appendChild(lineDiv);
+    function setEditableRow(rowIndex){
+        const allLines = Array.from(matrixDiv.children);
+
+        allLines.forEach((lineDiv, idx) => {
+            const isEditable = idx === rowIndex;
+
+            lineDiv.classList.toggle('editable-line', isEditable);
+
+            // Update prefix
+            const prefix = isEditable ? '> ' : '  ';
+            lineDiv.childNodes[0].textContent = prefix[0];
+            lineDiv.childNodes[1].textContent = prefix[1];
+
+            if(isEditable){
+                currentEditableLine = idx;
+                editableLineSpanSet = new Set(Array.from(lineDiv.childNodes).slice(2));
+                lineDiv.dataset.currentValue = Array.from(lineDiv.childNodes).slice(2).map(s => s.textContent).join('');
             }
-        } else {
-            matrixDiv.insertBefore(lineDiv, matrixDiv.firstChild);
-        }
-        history.push(line);
+        });
     }
 
-		function showCharPopup(event, charSpan){
-			// Prevent the click from triggering document click
-			event.stopPropagation();
+    function showCharPopup(event, charSpan){
+        event.stopPropagation();
+        charPopup.innerHTML = '';
+        charPopup.style.display = 'flex';
+        charPopup.style.flexDirection = 'row';
+        charPopup.style.gap = '2px';
 
-			charPopup.innerHTML = '';
-			charPopup.style.display = 'block';
+        const currentChar = charSpan.textContent;
 
-			const currentChar = charSpan.textContent;
+        CHAR_SET.forEach(c => {
+            const option = document.createElement('div');
+            option.className = 'char-option';
+            option.textContent = c;
+            if(c === currentChar) option.classList.add('current-char');
 
-			CHAR_SET.forEach(c => {
-				const option = document.createElement('div');
-				option.className = 'char-option';
-				option.textContent = c;
-				if(c === currentChar){
-					option.classList.add('current-char'); // highlight current char
-				}
+            option.onclick = (e) => {
+                e.stopPropagation();
+                charSpan.textContent = c;
+                charPopup.style.display = 'none';
+                updateEditableLineFromSpans();
+            };
+            charPopup.appendChild(option);
+        });
 
-				option.onclick = (e) => {
-					e.stopPropagation();
-					charSpan.textContent = c;
-					charPopup.style.display = 'none';
-            updateEditableLineFromSpans();
-            console.log(`Char changed to ${c} at index ${charSpan.dataset.index}`);
-        };
-        charPopup.appendChild(option);
-    });
-
-    // Position popup near the clicked char
-    const rect = charSpan.getBoundingClientRect();
-    charPopup.style.top = `${rect.bottom + window.scrollY}px`;
-    charPopup.style.left = `${rect.left + window.scrollX}px`;
-}
+        const rect = charSpan.getBoundingClientRect();
+        charPopup.style.top = `${rect.bottom + window.scrollY}px`;
+        charPopup.style.left = `${rect.left + window.scrollX}px`;
+    }
 
     document.addEventListener('click', (e) => {
         if(!charPopup.contains(e.target)) charPopup.style.display = 'none';
@@ -133,42 +111,39 @@ document.addEventListener("DOMContentLoaded", () => {
     function updateEditableLineFromSpans(){
         let s = '';
         editableLineSpanSet.forEach(span => s += span.textContent);
-        editableLineDiv.dataset.currentValue = s;
+        const lineDiv = Array.from(matrixDiv.children)[currentEditableLine];
+        lineDiv.dataset.currentValue = s;
     }
 
-    // --- Buttons ---
-    function generateRandomString(length=42){
-        console.log("Generate clicked");
-        let s = '';
-        for(let i=0;i<length;i++){
-            s += CHAR_SET[Math.floor(Math.random()*CHAR_SET.length)];
+    function addNewLine(line){
+        const lineDiv = createMatrixLine(line, true);
+
+        if(matrixDiv.firstChild){
+            matrixDiv.insertBefore(lineDiv, matrixDiv.firstChild);
+        } else {
+            matrixDiv.appendChild(lineDiv);
         }
-        setEditableLine(s);
-        editableLineDiv.dataset.currentValue = s;
+
+        // Trim history
+        while(matrixDiv.childNodes.length > historySize){
+            matrixDiv.removeChild(matrixDiv.lastChild);
+        }
+
+        // Set this new line as editable
+        setEditableRow(0);
+        matrixDiv.scrollTop = 0;
+    }
+
+    function generateRandomString(length=42){
+        const line = Array.from({length}, () => CHAR_SET[Math.floor(Math.random()*CHAR_SET.length)]).join('');
+        matrixDiv.innerHTML = '';
+        addNewLine(line);
     }
 
     genBtn.onclick = () => generateRandomString(42);
-
     nextBtn.onclick = () => {
-        if(!editableLineDiv) return;
-        updateEditableLineFromSpans();
-        const lineToSend = editableLineDiv.dataset.currentValue;
-        console.log("Next clicked, sending to backend:", lineToSend);
-        ws.send(lineToSend);
-    };
-
-    prevBtn.onclick = () => {
-        if(history.length>0){
-            history.pop();
-            if(editableLineDiv && editableLineDiv.nextSibling){
-                matrixDiv.removeChild(editableLineDiv.nextSibling);
-            }
-        }
-    };
-
-    autoToggle.onchange = () => {
-        autoMode = autoToggle.checked;
-        if(autoMode) timer = setInterval(nextBtn.onclick, 1000);
-        else if(timer){ clearInterval(timer); timer=null; }
+        if(currentEditableLine === null) return;
+        const lineDiv = Array.from(matrixDiv.children)[currentEditableLine];
+        ws.send(lineDiv.dataset.currentValue);
     };
 });

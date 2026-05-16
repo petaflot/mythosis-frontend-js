@@ -66,15 +66,20 @@ body, html {
 	border: 1px solid #0f0;
 }
 
-/* Popup */
-.char-popup {
-	position: absolute;
-	background-color: #111;
-	border: 1px solid #0f0;
-	display: none;
-	padding: 5px;
-	z-index: 10;
+#charPopup {
+    position: absolute;
+    display: none;
+    background-color: #000;
+    border: 1px solid #0f0;
+    padding: 4px;
+    z-index: 1000;
+    color: #0f0;
+    font-family: monospace;
+    display: flex;        /* horizontal layout */
+    flex-direction: row;  /* horizontal layout */
+    gap: 2px;             /* space between options */
 }
+
 .char-option {
 	padding: 2px 5px;
 	cursor: pointer;
@@ -110,6 +115,7 @@ button:hover {
     z-index: 1000;
     color: #0f0;
     font-family: monospace;
+	font-size: 2em;
 }
 
 #charPopup .char-option {
