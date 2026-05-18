@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Matrix UI</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<div id="header">
+	<h1>Matrix UI</h1>
+	<button id="genBtn">Generate String</button>
+	<button id="prevBtn">Prev</button>
+	<button id="nextBtn">Next</button>
+	<label>Auto <input type="checkbox" id="autoToggle"></label>
+</div>
+
+<div id="main">
+	<div id="matrix"></div>
+	<div id="sidebar">
+		<div class="placeholder"></div>
+		<div class="placeholder"></div>
+		<div class="placeholder"></div>
+	</div>
+</div>
+
+<div id="charPopup" class="char-popup"></div>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Login - Matrix UI</title>
+<title>Login - Mitosis</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -16,6 +16,7 @@
     <label>Password: <input type="password" name="password" id="password" required></label>
     <br>
     <label>Remember Me <input type="checkbox" name="remember" id="remember" disabled></label>
+    <span>(store login data and user data in a cookie)</span>
     <br>
     <button type="submit" id="submitBtn" disabled>Login</button>
 </form>
@@ -31,8 +32,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const rememberCheckbox = document.getElementById('remember');
     const submitBtn = document.getElementById('submitBtn');
     const errorMsg = document.getElementById('error-msg');
-
-    console.log("login.js loaded");
 
     // Validate email on focusout (user leaves the email field)
     emailInput.addEventListener('focusout', () => {
@@ -51,7 +50,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        console.log("Form submit triggered");
 
         // Extra safety: check email validity before sending
         if (!emailInput.checkValidity()) {
@@ -61,9 +59,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const formData = new FormData(form);
-        for (const [key, value] of formData.entries()) {
-            console.log(`FormData: ${key} = ${value}`);
-        }
 
         try {
             const res = await fetch("/login", {
