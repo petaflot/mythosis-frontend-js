@@ -3,29 +3,28 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Matrix UI</title>
+<title>Mitosis</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='matrix.css') }}">
 </head>
 <body>
 
 <div id="header">
-	<div class="menu">
-		<button id="menuBtn">Matrix UI ▾</button>
+	<div class="menu" id="menu">
+		<button id="menuBtn">Mitosis</button>
 
 		<div id="menuDropdown" class="menu-dropdown">
+			<button id="myCreaturesBtn">My Creatures</button>
 			<a href="/user_edit">Edit Profile</a>
 			<a href="/logout">Logout</a>
 		</div>
 	</div>
 
-	<button id="creaturesBtn">My Creatures</button>
-	<button id="prevBtn">Prev</button>
-	<button id="nextBtn">Next</button>
-
-	<label>
-		Auto
-		<input type="checkbox" id="autoToggle">
-	</label>
+	<label id="creatureNameLabel">No creatures exist</label>
+	<div id="health">||||||---- TODO click to feed!</div>
+	<button id="nextBtn">Take step</button>
+	<button id="walkBtn">Walk</button>
+	<button id="runBtn">Run</button>
 </div>
 
 <div id="main">
@@ -48,6 +47,7 @@
 		<input type="text" id="creatureName" placeholder="Name">
 
 		<input type="date" id="creatureBirthdate">
+		<input type="text" id="creatureBirthplace"><!-- TODO https://psdtohtml.net/knowledge/html5/how-to-use-gps-html5.html -->
 
 		<textarea
 			id="creatureText"
@@ -55,6 +55,18 @@
 
 		<div class="dialog-buttons">
 			<button id="createCreatureBtn">Create</button>
+		</div>
+	</div>
+</div>
+
+<div id="creatureListDialog" class="dialog hidden">
+	<div class="dialog-content">
+		<h2>My Creatures</h2>
+
+		<div id="creatureList"></div>
+
+		<div class="dialog-buttons">
+			<button id="closeCreatureListBtn">Close</button>
 		</div>
 	</div>
 </div>

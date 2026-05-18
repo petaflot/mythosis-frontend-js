@@ -143,7 +143,6 @@ button:hover {
   cursor: pointer;
 }
 
-/* Optional hover effect when enabled */
 #submitBtn:not(:disabled):hover {
   background-color: #0056b3;
 }
@@ -162,12 +161,21 @@ button:hover {
 	z-index: 100;
 }
 
+.menu-dropdown button,
 .menu-dropdown a {
 	display: block;
+	width: 100%;
 	padding: 8px;
+	border: none;
+	background: transparent;
 	color: white;
+	text-align: left;
 	text-decoration: none;
+	cursor: pointer;
+	box-sizing: border-box;
 }
+
+.menu-dropdown button:hover,
 
 .menu-dropdown a:hover {
 	background: #444;
@@ -204,4 +212,14 @@ button:hover {
 .dialog-content input,
 .dialog-content textarea {
 	width: 100%;
+}
+
+.creature-entry {
+	border: 1px solid #555;
+	padding: 10px;
+	margin-bottom: 10px;
+}
+
+.creature-entry h3 {
+	margin: 0 0 6px 0;
 }

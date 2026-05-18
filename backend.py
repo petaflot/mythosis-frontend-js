@@ -21,7 +21,7 @@ from termcolor import cprint, colored
 from prettyprinter import pprint
 
 STR_LEN = 42
-CHAR_SET = 'ABCD'
+CHAR_SET = ['ｦ','ｧ','ｨ','ｩ']	# TODO per-creature charset!
 
 app = Quart(__name__)
 app.secret_key = "something-random-and-long"
@@ -30,11 +30,8 @@ app.secret_key = "something-random-and-long"
 try:
 	from textual_base import increment_custom_base as update_string
 except ImportError:
-	def update_string(previous_string):
-		print(f"<<< {previous_string}")
-		next_string = ''.join([choice(CHAR_SET) for _ in range(STR_LEN)])
-		print(f">>> {next_string}")
-		return next_string
+	def update_string(previous_string, symbols):
+		return ''.join([choice(symbols) for _ in range(STR_LEN)])
 
 
 def current_user():
@@ -44,14 +41,18 @@ def current_user():
 		"x": {
 			"username": "x",
 			"password_hash": "...",
+			"user_proj": [],
 			"creatures": [
 				{
 					"name": "Alpha",
 					"birthdate": "2026-05-18",
-					"text": "Lozâne",
-					'birth_sequence': 'AAAAAAAAAAAAAAAAAAAACBBCCACBCADBCABAAAAABA',
-					'current_sequence': 'DDCCAABADADCABBCADCACBBCCACDCADBCABAAAAABA',
-					"lifecycles": 10,
+					"birthplace": "Lozâne",
+					#'birth_sequence': ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]),
+					#'current_sequence': ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]),
+					"birth_sequence": STR_LEN*CHAR_SET[0],
+					"current_sequence": STR_LEN*CHAR_SET[0],
+					"creature_proj": [],
+					"steps": 10,
 				},
 			],
 		}
@@ -203,16 +204,18 @@ async def api_creatures_create():
 	creature = {
 		"name": data.get("name", "").strip(),
 		"birthdate": data.get("birthdate", ""),
-		"text": data.get("text", ""),	# birthplace.. for zodiac sign ;-)
+		"birthplace": data.get("birthplace", ""),
+		"steps": 0,
+		"creature_proj": [],
 	}
 
 	if not creature["name"]:
-		# TODO random name?.. same for birthdate, birthplace...
+		# TODO random name?.. same for birthdate, birthplace... definitely random for the guest mode!
 		return jsonify({"error": "missing name"}), 400
 
-	creature["birth_sequence"] = ''.join([choice(CHAR_SET) for _ in range(STR_LEN)])
+	#creature["birth_sequence"] = ''.join([choice(CHAR_SET) for _ in range(STR_LEN)])
+	creature["birth_sequence"] = STR_LEN*CHAR_SET[0]
 	creature["current_sequence"] = copy(creature["birth_sequence"])
-	creature["lifecycles"] = 0
 
 	user.setdefault("creatures", []).append(creature)
 
@@ -229,7 +232,8 @@ async def api_creatures_create():
 async def ws_play():
 	while True:
 		data = await websocket.receive()
-		new_string = update_string(data)
+		#print(data)
+		new_string = update_string(data, symbols=CHAR_SET)
 		await websocket.send(new_string)
 
 

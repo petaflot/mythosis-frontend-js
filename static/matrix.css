@@ -1,0 +1,25 @@
+.char {
+	font-family: monospace;
+}
+
+.black-bold {
+	color: #000;
+	font-weight: 700;
+}
+
+.white-bold {
+	color: #ddd;
+	font-weight: 700;
+}
+
+.green {
+	color: #00c853;
+}
+
+.cyan {
+	color: #00bcd4;
+}
+
+.bold {
+	font-weight: 700;
+}
