@@ -9,15 +9,28 @@
 <body>
 
 <div id="header">
-	<h1>Matrix UI</h1>
-	<button id="genBtn">Generate String</button>
+	<div class="menu">
+		<button id="menuBtn">Matrix UI ▾</button>
+
+		<div id="menuDropdown" class="menu-dropdown">
+			<a href="/user_edit">Edit Profile</a>
+			<a href="/logout">Logout</a>
+		</div>
+	</div>
+
+	<button id="creaturesBtn">My Creatures</button>
 	<button id="prevBtn">Prev</button>
 	<button id="nextBtn">Next</button>
-	<label>Auto <input type="checkbox" id="autoToggle"></label>
+
+	<label>
+		Auto
+		<input type="checkbox" id="autoToggle">
+	</label>
 </div>
 
 <div id="main">
 	<div id="matrix"></div>
+
 	<div id="sidebar">
 		<div class="placeholder"></div>
 		<div class="placeholder"></div>
@@ -27,6 +40,30 @@
 
 <div id="charPopup" class="char-popup"></div>
 
+<!-- Creature creation dialog -->
+<div id="creatureDialog" class="dialog hidden">
+	<div class="dialog-content">
+		<h2>Create Creature</h2>
+
+		<input type="text" id="creatureName" placeholder="Name">
+
+		<input type="date" id="creatureBirthdate">
+
+		<textarea
+			id="creatureText"
+			placeholder="Additional text"></textarea>
+
+		<div class="dialog-buttons">
+			<button id="createCreatureBtn">Create</button>
+		</div>
+	</div>
+</div>
+
+<script>
+	const HAS_CREATURES = {{ 'true' if has_creatures else 'false' }};
+</script>
+
 <script src="{{ url_for('static', filename='script.js') }}"></script>
+
 </body>
 </html>

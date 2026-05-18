@@ -2,9 +2,18 @@
 
 document.addEventListener("DOMContentLoaded", () => {
     const matrixDiv = document.getElementById('matrix');
-    const genBtn = document.getElementById('genBtn');
+    const genBtn = document.getElementById('creaturesBtn');
     const nextBtn = document.getElementById('nextBtn');
     const charPopup = document.getElementById('charPopup');
+	const menuBtn = document.getElementById('menuBtn');
+	const menu = document.querySelector('.menu');
+	
+	const creatureDialog = document.getElementById('creatureDialog');
+	const createCreatureBtn = document.getElementById('createCreatureBtn');
+	
+	const creatureName = document.getElementById('creatureName');
+	const creatureBirthdate = document.getElementById('creatureBirthdate');
+	const creatureText = document.getElementById('creatureText');
 
     const CHAR_SET = ['A','B','C','D'];
     const historySize = 12;
@@ -16,9 +25,35 @@ document.addEventListener("DOMContentLoaded", () => {
     ws.onopen = () => console.log("Connected to backend");
     ws.onclose = () => console.log("Disconnected");
 
+	if(!HAS_CREATURES){
+		creatureDialog.classList.remove('hidden');
+	}
+
     ws.onmessage = (event) => {
         addNewLine(event.data); // backend line becomes newest
     };
+
+	async function createCreature(){
+		const payload = {
+			name: creatureName.value,
+			birthdate: creatureBirthdate.value,
+			text: creatureText.value
+		};
+	
+		const resp = await fetch('/api/creatures/create', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify(payload)
+		});
+	
+		if(resp.ok){
+			creatureDialog.classList.add('hidden');
+		}
+	}
+
+	createCreatureBtn.onclick = createCreature;
 
     function createMatrixLine(line, editable=false){
         const lineDiv = document.createElement('div');
@@ -134,13 +169,15 @@ document.addEventListener("DOMContentLoaded", () => {
         matrixDiv.scrollTop = 0;
     }
 
-    function generateRandomString(length=42){
-        const line = Array.from({length}, () => CHAR_SET[Math.floor(Math.random()*CHAR_SET.length)]).join('');
-        matrixDiv.innerHTML = '';
-        addNewLine(line);
-    }
+	creaturesBtn.onclick = async () => {
+		const resp = await fetch('/api/creatures');
+		const creatures = await resp.json();
 
-    genBtn.onclick = () => generateRandomString(42);
+		console.log(creatures);
+
+		// TODO:
+		// render creature list UI
+	};
     nextBtn.onclick = () => {
         if(currentEditableLine === null) return;
         const lineDiv = Array.from(matrixDiv.children)[currentEditableLine];

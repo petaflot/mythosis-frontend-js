@@ -147,3 +147,61 @@ button:hover {
 #submitBtn:not(:disabled):hover {
   background-color: #0056b3;
 }
+
+.menu {
+	position: relative;
+	display: inline-block;
+}
+
+.menu-dropdown {
+	display: none;
+	position: absolute;
+	background: #222;
+	border: 1px solid #555;
+	min-width: 180px;
+	z-index: 100;
+}
+
+.menu-dropdown a {
+	display: block;
+	padding: 8px;
+	color: white;
+	text-decoration: none;
+}
+
+.menu-dropdown a:hover {
+	background: #444;
+}
+
+.menu.open .menu-dropdown {
+	display: block;
+}
+
+.dialog {
+	position: fixed;
+	inset: 0;
+	background: rgba(0,0,0,0.6);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 1000;
+}
+
+.hidden {
+	display: none;
+}
+
+.dialog-content {
+	background: #222;
+	padding: 20px;
+	width: 400px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	border: 1px solid #555;
+}
+
+.dialog-content input,
+.dialog-content textarea {
+	width: 100%;
+}

@@ -6,6 +6,7 @@ from quart import (
 	render_template,
 	websocket,
 	request,
+	session,
 	jsonify,
 	make_response,
 	redirect,
@@ -14,11 +15,17 @@ from quart import (
 
 from random import choice
 import hashlib
+from copy import copy
+
+from termcolor import cprint, colored
+from prettyprinter import pprint
 
 STR_LEN = 42
 CHAR_SET = 'ABCD'
 
 app = Quart(__name__)
+app.secret_key = "something-random-and-long"
+#app.secret_key = os.environ["SECRET_KEY"]	# better!
 
 try:
 	from textual_base import increment_custom_base as update_string
@@ -28,6 +35,33 @@ except ImportError:
 		next_string = ''.join([choice(CHAR_SET) for _ in range(STR_LEN)])
 		print(f">>> {next_string}")
 		return next_string
+
+
+def current_user():
+	username = session.get("email")
+
+	USERS = {
+		"x": {
+			"username": "x",
+			"password_hash": "...",
+			"creatures": [
+				{
+					"name": "Alpha",
+					"birthdate": "2026-05-18",
+					"text": "Lozâne",
+					'birth_sequence': 'AAAAAAAAAAAAAAAAAAAACBBCCACBCADBCABAAAAABA',
+					'current_sequence': 'DDCCAABADADCABBCADCACBBCCACDCADBCABAAAAABA',
+					"lifecycles": 10,
+				},
+			],
+		}
+	}
+
+	if not username:
+		cprint(f"no user data for {username}!",'red')
+		return None
+	cprint(f"got user data for {username}!",'green')
+	return USERS.get(username)
 
 # obvious ChatGPT NOTE current session storage is in-memory only ; restarting the server logs everyone out ; sessions won't work across multiple workers/processes
 valid_sessions = set()
@@ -84,6 +118,7 @@ async def login_post():
 	session_uuid = login_validator(email, password)
 
 	if session_uuid:
+		session["email"] = email
 		# Create session token
 		session_token = hashlib.sha256(
 			str(session_uuid).encode()
@@ -139,8 +174,56 @@ async def play_autogol():
 	if not is_logged_in():
 		return redirect(url_for('login_pre'))
 
-	return await render_template('play.html')
+	user = current_user()
+	has_creatures = bool(user.get("creatures"))
 
+	return await render_template(
+		'play.html',
+		has_creatures=has_creatures,
+	)
+
+@app.route("/api/creatures")
+async def api_creatures():
+	user = current_user()
+
+	if not user:
+		return jsonify({"error": "not authenticated"}), 401
+
+	return jsonify(user.get("creatures", []))
+
+@app.route("/api/creatures/create", methods=["POST"])
+async def api_creatures_create():
+	user = current_user()
+
+	if not user:
+		return jsonify({"error": "not authenticated"}), 401
+
+	data = await request.get_json()
+
+	creature = {
+		"name": data.get("name", "").strip(),
+		"birthdate": data.get("birthdate", ""),
+		"text": data.get("text", ""),	# birthplace.. for zodiac sign ;-)
+	}
+
+	if not creature["name"]:
+		# TODO random name?.. same for birthdate, birthplace...
+		return jsonify({"error": "missing name"}), 400
+
+	creature["birth_sequence"] = ''.join([choice(CHAR_SET) for _ in range(STR_LEN)])
+	creature["current_sequence"] = copy(creature["birth_sequence"])
+	creature["lifecycles"] = 0
+
+	user.setdefault("creatures", []).append(creature)
+
+	pprint(user["creatures"])
+
+	# save users here
+
+	return jsonify({
+		"status": "ok",
+		"creature": creature,
+	})
 
 @app.websocket('/ws')
 async def ws_play():
