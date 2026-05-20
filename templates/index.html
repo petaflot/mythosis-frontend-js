@@ -12,7 +12,156 @@
 	<h1>AutoGOL</h1>
 </div>
 
-<p>AutoGOL is... (dwarf fortress)</p>
+<p>AutoGOL is... (dwarf fortress) ; silicon-based life-forms, not ACGT but sth else.. creature with genome of length is (at least!) base-1 (l-1 if not looped_genome else l)-dimensional
+
+Apomictic creatures live in an environment (the Mythosis) with finite resources, mutations are deterministic based on the relative concentration of different "elements" inside this environment : creatures *try* to replicate themselves to their identical selves, but may fail to if the environment is unfavorable: when this happens, the genome cannot be altered arbitrarily and only a subset of the possible combinations are available.
+
+they use “DNA-like” molecules but not A, C, G, T, we should pick four (or more) letters that sound plausible but chemically distinct. Some options:
+
+    R (Rylamine) – similar to adenine
+
+    S (Sylcine) – similar to cytosine
+
+    Q (Quarnine) – similar to guanine
+
+    T (Tethine) – similar to thymine
+
+So a silicon-DNA (SiDNA) double helix could pair R–T and S–Q (or any novel pairing).
+
+We could call this molecule:
+
+    SiGenetic Acid (SiGA)
+
+    Or more formally: Silicic Nucleic Acid (SiNA)
+
+1. Genus/Species-level Naming
+
+Since these are silicon-based, the root should reference silicon, perhaps with some nod to their reproductive style or molecular structure. Classical Latin/Greek conventions help the name feel “scientific.”
+
+Ideas for genus:
+
+    Silicivita – “silicon life” (vita = life)
+
+    Silicella – diminutive, “little silicon being”
+
+    Apomosilica – “apomictic silicon”
+
+    Chrysosilica – if you want a metallic, crystalline flavor (“chryso” = gold/metallic)
+
+Species names could reflect genome structure:
+
+    circulata – circular genome
+
+    multiplex – multiple chromosomes
+
+    linearis – linear genome
+
+So you could have:
+
+    Silicivita circulata – circular chromosome silicon life
+
+    Apomosilica multiplex – multiple linear chromosomes
+
+
+
+2. How the splitting is done within a chain
+
+Let’s take an example DNA strand:
+
+5’–A T G C C A G T T A C–3’
+
+    Directionality: DNA has a 5’ end and a 3’ end. Enzymes always read from 5’ to 3’.
+
+    Grouping into codons: Starting from the “start codon,” the bases are read in consecutive groups of three:
+
+ATG CCA GTT AC…
+
+    ATG → start codon (codes for methionine)
+
+    CCA → codes for proline
+
+    GTT → codes for valine
+
+    AC… → next codon (must be a complete triplet, otherwise translation stops or frameshift occurs)
+
+    No overlapping: Once a base is used in one codon, it is not reused in the next codon.
+
+    Example: In ATG CCA, the “G” in ATG is part of that codon only, not the next.
+
+    This is called the non-overlapping reading frame.
+
+    Start and stop codons:
+
+    Start codon (usually ATG) signals where to begin reading.
+
+    Stop codons (TAA, TAG, TGA) signal where to stop. This ensures proteins are the correct length.
+
+
+
+
+Why three bases per codon?
+
+This is dictated by combinatorial logic:
+
+    DNA has 4 types of bases.
+
+    Proteins are made of 20 standard amino acids.
+
+If we tried single bases to encode amino acids:
+41=4 “words”
+
+→ Not enough (only 4 amino acids can be coded).
+
+If we tried doublets (pairs):
+42=16 “words”
+
+→ Still not enough (16 < 20 amino acids).
+
+If we use triplets:
+43=64 “words”
+
+→ More than enough for 20 amino acids. The extra codons are “redundant” and act as degeneracy in the genetic code (multiple codons can specify the same amino acid).
+
+✅ So the reason DNA is read in triplets is purely mathematical: it allows coding of all amino acids efficiently using only four bases.
+
+
+3. Do carbon-based lifeforms exhibit quadruplets?
+
+By “quadruplets,” I assume you mean reading four bases at a time instead of three (triplets) to encode amino acids.
+
+    Standard biology: Proteins are always encoded by triplets (codons).
+
+    Quadruplet codons: These have been experimentally created in the lab using synthetic biology. Scientists have designed systems where four-base codons are read by engineered tRNAs and ribosomes.
+
+Stability and predictability
+
+    Natural occurrence: Extremely rare or nonexistent; the natural genetic code is triplet.
+
+    Stability: Quadruplets are less stable and less efficient, because:
+
+        The ribosome is optimized for 3-base reading frames.
+
+        Frameshifts occur easily when reading quadruplets, leading to misfolded proteins.
+
+    Predictability: In lab systems, you can predict what quadruplet codons encode, but only if you engineer both the tRNA and ribosome. Unmodified cells cannot reliably use quadruplets.
+
+✅ So in natural carbon-based life, triplets dominate because they are evolutionarily optimized. Quadruplets are possible, but synthetic, not naturally occurring, and have higher error rates.
+
+
+add QRST bases!
+
+In the far reaches of the galaxy, far beyond the Foundations laid down by Hari Seldon, there exist lifeforms that laugh at the simple elegance of carbon. Their bodies shimmer in crystalline lattices, and their minds—if one could call it that—are etched in RSTQ, the four enigmatic runes of Silicic Nucleic Acid. Unlike the fragile double helix of Terran DNA, these strands coil, knot, and twist in ways that defy conventional comprehension. Some are circular, looping upon themselves like an ouroboros in zero gravity, while others stretch into infinite lattices, glinting under the light of distant quasars.
+
+They do not read their genetic code in the mundane triplets that govern Earthly life. Codons here are fluid, amorphous, stretching into quadruplets, quintuplets, or even longer chains dictated by the chemistry of the world around them. One day, an Rylamine might glimmer alone, a solitary beacon of instruction; the next, a cluster of Sylcines, Quarnines, and Thetines may converge, forming instructions written in a language that is alive and reactive to the very dust and gases that float through their orbiting systems. Redundancy is an alien concept—perhaps they have no need for error-checking; perhaps the universe itself edits their scripts, folding mistakes into evolution like a hand in a game of interstellar poker.
+
+Mutations are deliberate, sculpted by the environment with a subtlety that would make the supercomputers of the Matrix weep. The relative concentration of elements dictates which sequences survive, which blossom into patterns of behavior, and which vanish, leaving nothing but crystalline ghosts in their wake. One can almost hear the whispers of these instructions, a cosmic echo reminiscent of Marvin lamenting in the corridors of Hitchhiker’s Guide, or the psychohistory equations silently humming beneath the Foundation’s archives.
+
+Some observers speculate that these beings have no strict directionality—they laugh at 5’ and 3’ ends, ignoring linearity as one might ignore a dead code snippet in a program. Their genomes flow like the streams of cyberspace in the Matrix, unrestricted and omnidirectional, folding reality to their will. In the megastructures of the Blame! universe, where AI architectures overgrow and devour the old, one could imagine RSTQ sequences pulsing like digital synapses, each base a key to the labyrinthine network of existence.
+
+And yet, despite all their sophistication—or because of it—these lifeforms remain unknowable, their logic alien, their intentions inscrutable. Are they smarter than carbon-based intelligence, or simply different, dancing to the tune of chemistry rather than cognition? Perhaps if you stared long enough at an RSTQ strand, you might glimpse the echoes of a Galactic Library, where the fate of stars, planets, and civilizations is encoded not in probabilities, but in the crystalline script of silicate life.
+
+
+</p>
 <p><i>Youtube video</i></p>
 <p><a href="/play">Play now!</a></p>
 

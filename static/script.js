@@ -12,48 +12,28 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const menuBtn = document.getElementById('menuBtn');
 	const menu = document.getElementById('menu');
 
-	const myCreaturesBtn =
-		document.getElementById('myCreaturesBtn');
+	const myCreaturesBtn = document.getElementById('myCreaturesBtn');
+	const creatureListDialog = document.getElementById('creatureListDialog');
+	const creatureList = document.getElementById('creatureList');
+	const closeCreatureListBtn = document.getElementById('closeCreatureListBtn');
+	const creatureDialog = document.getElementById('creatureDialog');
+	const createCreatureBtn = document.getElementById('createCreatureBtn');
+	const creatureName = document.getElementById('creatureName');
+	const creatureNameLabel = document.getElementById('creatureNameLabel');
+	const creatureBirthdate = document.getElementById('creatureBirthdate');
+	const creatureBirthplace = document.getElementById('creatureBirthplace');
+	const creatureText = document.getElementById('creatureText');
 
-	const creatureListDialog =
-		document.getElementById('creatureListDialog');
+	const nextBtn = document.getElementById('nextBtn');
+	const toggleWalk = document.getElementById('walkBtn');
+	const toggleRun = document.getElementById('runBtn');
 
-	const creatureList =
-		document.getElementById('creatureList');
+	const charPopup = document.getElementById('charPopup');
 
-	const closeCreatureListBtn =
-		document.getElementById('closeCreatureListBtn');
+	//const CHAR_SET = ['ｦ','ｧ','ｨ','ｩ'];
+	const CHAR_SET = ['A','C','G','T'];
 
-	const creatureDialog =
-		document.getElementById('creatureDialog');
-
-	const createCreatureBtn =
-		document.getElementById('createCreatureBtn');
-
-	const creatureName =
-		document.getElementById('creatureName');
-
-	const creatureNameLabel =
-		document.getElementById('creatureNameLabel');
-
-	const creatureBirthdate =
-		document.getElementById('creatureBirthdate');
-
-	const creatureBirthplace =
-		document.getElementById('creatureBirthplace');
-
-	const creatureText =
-		document.getElementById('creatureText');
-
-	const nextBtn =
-		document.getElementById('nextBtn');
-
-	const charPopup =
-		document.getElementById('charPopup');
-
-	const CHAR_SET = ['ｦ','ｧ','ｨ','ｩ'];
-
-	const historySize = 12;
+	const historySize = 32;
 
 	let currentEditableLine = null;
 
@@ -573,6 +553,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	function loadCreature(creature){
 
 		activeCreature = creature;
+		// TODO let server know the creature name NOTE limit to 1 creature per user unless paid fee?
 
 		creatureNameLabel.innerHTML =
 			creature.name;
