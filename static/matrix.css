@@ -23,3 +23,8 @@
 .bold {
 	font-weight: 700;
 }
+
+.edited {
+	color: #ffaa00;
+	font-weight: 700;
+}

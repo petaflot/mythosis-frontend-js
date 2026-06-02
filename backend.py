@@ -21,18 +21,104 @@ from termcolor import cprint, colored
 from prettyprinter import pprint
 
 STR_LEN = 42
-CHAR_SET = ['ｦ','ｧ','ｨ','ｩ']	# TODO per-creature charset!
+CHAR_SET = 'ACGT'	# TODO per-creature charset!
 
 app = Quart(__name__)
-app.secret_key = "something-random-and-long"
-#app.secret_key = os.environ["SECRET_KEY"]	# better!
+from os import environ
+app.secret_key = environ.get("MITOSIS_GAME_SECRET_KEY", ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]))
 
 try:
-	from textual_base import increment_custom_base as update_string
+	from mitosis import resources_list
 except ImportError:
-	def update_string(previous_string, symbols):
-		return ''.join([choice(symbols) for _ in range(STR_LEN)])
+	cprint("Info: using dummy resource list", 'yellow')
+	resources_list = []
+finally:
+	try:
+		from game_params import resource_count
+	except ImportError:
+		cprint("Info: using dummy resource count", 'yellow')
+		resource_count = {k: 3 for k in resources_list}	# integer value is arbitrary
 
+
+class Environment:
+	"""shared environment of finite resources where all creatures reside"""
+	def __init__(self, resources_list, resource_count):
+		self.resources_list = resources_list
+		self.resource_count = resource_count
+		#self._locked = False
+
+	def get_res_weights(self):
+		"""get relative weights of available resources"""
+		#if self._locked:
+		#	return None
+		#self._locked = True
+		values = [v for  _, v in self.resource_count.items()]
+		print(min(values), max(values), 'avg:', sum(values)/len(values))
+		return {res: c/sum(self.resource_count.keys()) for res, c in self.resource_count.items()}
+
+	def resource_swap(self, inbound, outbound):
+		"""exchange resources with this environment ; inbound and outbound are lists of resources"""
+		#print(inbound)
+		#print(outbound)
+		#if not self._locked:
+		#	cprint('environment should be in locked state!','red')
+		#	return False
+		self.resource_count = {k: self.resource_count[k] + inbound.count(k) - outbound.count(k) for k in self.resource_count.keys()}
+		#self._locked = False
+		return True
+
+local_environment = Environment(resources_list, resource_count)
+
+try:
+	from mitosis import Sequence
+except ImportError:
+	cprint("Info: using dummy Sequence", 'yellow')
+	class Sequence:
+		def __init__(self, birth_sequence, sleep_sequence=None, symbols=CHAR_SET, environment=local_environment):
+			self.birth_sequence = birth_sequence
+			self.symbols = symbols
+			self.active_sequence = self.step() if sleep_sequence is None else sleep_sequence
+			self.environment = local_environment
+
+		def step(self, force=None):
+			self.active_sequence = ''.join([choice(self.symbols) for _ in range(len(self.birth_sequence))])
+	
+finally:
+	class Creature(Sequence):
+		def __init__(self, name, birthdate, birthplace, genome_len=STR_LEN, symbols=CHAR_SET, environment=local_environment):
+			self.name = name
+			self.birthdate = birthdate
+			self.birthplace = birthplace
+			#self.symbols = symbols
+
+			super().__init__(
+					birth_sequence = ''.join([choice(symbols) for _ in range(genome_len)]),
+					symbols=symbols, environment=local_environment,
+				)
+
+		def __str__(self):
+			return self.name
+
+		def __repr__(self):
+			return f"<Creature:{self.name} ({self.birth_sequence})>"
+
+		@property
+		def dic(self):
+			try:
+				return {
+					"name": self.name,
+					"birthdate": self.birthdate,
+					"birthplace": self.birthplace,
+					"birth_sequence": self.birth_sequence,
+					"current_sequence": self.active_sequence,
+					"creature_proj": [],
+					"steps": 10,
+				}
+			except ValueError:
+				pass # TODO exception handling can be removed once FHR83KXZ is cleared
+
+
+ALPHA = Creature( name = 'Alpha',			birthdate = "2026-05-18", birthplace = "Lozâne"	)
 
 def current_user():
 	username = session.get("email")
@@ -41,20 +127,10 @@ def current_user():
 		"x": {
 			"username": "x",
 			"password_hash": "...",
-			"user_proj": [],
 			"creatures": [
-				{
-					"name": "Alpha",
-					"birthdate": "2026-05-18",
-					"birthplace": "Lozâne",
-					#'birth_sequence': ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]),
-					#'current_sequence': ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]),
-					"birth_sequence": STR_LEN*CHAR_SET[0],
-					"current_sequence": STR_LEN*CHAR_SET[0],
-					"creature_proj": [],
-					"steps": 10,
-				},
+				ALPHA.dic,
 			],
+			"user_proj": [],
 		}
 	}
 
@@ -62,6 +138,9 @@ def current_user():
 		cprint(f"no user data for {username}!",'red')
 		return None
 	cprint(f"got user data for {username}!",'green')
+	session['activeCreature'] = USERS[username]['creatures'][0]
+	#session['activeCreature'] = USERS[username]['creatures'][list(USERS[username]['creatures'].keys())[0]]
+	print(f"current_user() {session['activeCreature']=}")
 	return USERS.get(username)
 
 # obvious ChatGPT NOTE current session storage is in-memory only ; restarting the server logs everyone out ; sessions won't work across multiple workers/processes
@@ -124,7 +203,7 @@ async def login_post():
 		session_token = hashlib.sha256(
 			str(session_uuid).encode()
 		).hexdigest()
-
+		
 		# Save valid session
 		valid_sessions.add(session_token)
 
@@ -139,6 +218,7 @@ async def login_post():
 			max_age=30 * 24 * 60 * 60 if remember else None
 		)
 
+		# TODO cleanup this crap
 		response.set_cookie(
 			"extra_data",
 			"hello",
@@ -160,9 +240,12 @@ async def logout():
 	if session_token in valid_sessions:
 		valid_sessions.remove(session_token)
 
-	response = await make_response("""You have been logged out ; cookies have been deleted
+	# TODO render template instead of make_response (or wait a second or two and get make_response redirect to home)
+	# response = await render_template('logout.html')
 
-<a href="/">Home</a>""")
+	response = await make_response("""<p>You have been logged out ; cookies have been deleted</p>
+
+<a href="/">Home</a> <a href="/play">Play</a>""")
 
 	response.delete_cookie("session_token")
 	response.delete_cookie("extra_data")
@@ -176,11 +259,10 @@ async def play_autogol():
 		return redirect(url_for('login_pre'))
 
 	user = current_user()
-	has_creatures = bool(user.get("creatures"))
 
 	return await render_template(
 		'play.html',
-		has_creatures=has_creatures,
+		has_creatures=bool(user.get("creatures")),
 	)
 
 @app.route("/api/creatures")
@@ -190,7 +272,8 @@ async def api_creatures():
 	if not user:
 		return jsonify({"error": "not authenticated"}), 401
 
-	return jsonify(user.get("creatures", []))
+	return jsonify( user.get("creatures", []) )
+
 
 @app.route("/api/creatures/create", methods=["POST"])
 async def api_creatures_create():
@@ -201,6 +284,7 @@ async def api_creatures_create():
 
 	data = await request.get_json()
 
+	raise NotImplementedError
 	creature = {
 		"name": data.get("name", "").strip(),
 		"birthdate": data.get("birthdate", ""),
@@ -219,7 +303,7 @@ async def api_creatures_create():
 
 	user.setdefault("creatures", []).append(creature)
 
-	pprint(user["creatures"])
+	#print(user["creatures"])
 
 	# save users here
 
@@ -228,13 +312,45 @@ async def api_creatures_create():
 		"creature": creature,
 	})
 
+@app.route("/api/creatures/activate", methods=["POST"])
+async def api_creatures_activate():
+	user = current_user()
+
+	if not user:
+		return jsonify({"error": "not authenticated"}), 401
+
+	data = (await request.get_json()).get('name')	# NOTE cleanup JS probably required, because the nesting is not required
+	creature = {
+		"name": data.get("name", "").strip(),
+		"birthdate": data.get("birthdate", ""),
+		"birthplace": data.get("birthplace", ""),
+		"steps": 0,
+		"creature_proj": [],
+	}
+	# TODO ensure data matches one of user's creatures? or not save them at all on the server?
+
+	return jsonify({
+		"status": "ok",
+		"creature": creature,	# NOTE we might want to remove that (redundant)
+	})
+
+
+from custom_exceptions import MutationImpossible
+
 @app.websocket('/ws')
 async def ws_play():
 	while True:
 		data = await websocket.receive()
-		#print(data)
-		new_string = update_string(data, symbols=CHAR_SET)
-		await websocket.send(new_string)
+		try:
+			ALPHA.step(data)
+		except MutationImpossible as e:
+			await websocket.send(str(e))
+			# TODO actually kill creature (and release resources?) ref: FHR83KXZ
+		except ValueError:
+			pass # TODO exception handling can be removed once FHR83KXZ is cleared
+		else:
+			new_string = ALPHA.active_sequence
+			await websocket.send(new_string)
 
 
 if __name__ == '__main__':

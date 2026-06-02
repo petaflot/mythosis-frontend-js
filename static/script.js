@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	let activeCreature = null;
 	let lastRes = "";
+	let autoIntervalMs = null;
 
 	const matrixDiv = document.getElementById('matrix');
 
@@ -24,6 +25,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const creatureBirthplace = document.getElementById('creatureBirthplace');
 	const creatureText = document.getElementById('creatureText');
 
+	let intervalId = null;
 	const nextBtn = document.getElementById('nextBtn');
 	const toggleWalk = document.getElementById('walkBtn');
 	const toggleRun = document.getElementById('runBtn');
@@ -46,6 +48,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	ws.onclose = () => {
+		// TODO show a more obvious info popup
 		console.log("Disconnected");
 	};
 
@@ -127,7 +130,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 		/*
 		 * authoritative raw backend-safe sequence
 		 */
-
 		lineDiv.dataset.sequence = line;
 
 		if(editable){
@@ -139,75 +141,33 @@ document.addEventListener("DOMContentLoaded", async () => {
 		/*
 		 * prefix
 		 */
-
 		for(const c of prefix){
-
 			const span = document.createElement('span');
-
 			span.className = 'matrix-char';
-
 			span.textContent = c;
-
 			lineDiv.appendChild(span);
 		}
 
 		/*
 		 * sequence
 		 */
-
 		for(let col = 0; col < line.length; col++){
-
 			const c = line[col];
-
 			const charSpan = document.createElement('span');
-
 			charSpan.classList.add('matrix-char');
 
-			/*
-			 * python equivalent:
-			 *
-			 * if s[i] == birth_sequence[i]
-			 *	and s[i] == last_res[i]
-			 */
-
-			if(
-				c === birth_sequence[col]
-				&& c === lastRes[col]
-			){
+			if ( c === birth_sequence[col] && c === lastRes[col] ) {
 				charSpan.classList.add('black-bold');
-			}
-
-			/*
-			 * elif s[i] == birth_sequence[i]
-			 */
-
-			else if(c === birth_sequence[col]){
+			} else if (c === birth_sequence[col]) {
 				charSpan.classList.add('white-bold');
-			}
-
-			/*
-			 * else
-			 */
-
-			else {
-
-				/*
-				 * color mapping
-				 */
-
-				if(c === 'ｦ' || c === 'ｨ'){
+			} else {
+				if(c === CHAR_SET[0] || c === CHAR_SET[2]){
 					charSpan.classList.add('green');
-				}
-
-				if(c === 'ｧ' || c === 'ｩ'){
+				} else if(c === CHAR_SET[1] || c === CHAR_SET[3]){
 					charSpan.classList.add('cyan');
 				}
 
-				/*
-				 * bold mapping
-				 */
-
-				if(c === 'ｦ' || c === 'ｧ'){
+				if(c === CHAR_SET[0] || c === CHAR_SET[1]){
 					charSpan.classList.add('bold');
 				}
 			}
@@ -215,11 +175,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			charSpan.textContent = c;
 
 			charSpan.onclick = (e) => {
-				onCharClick(
-					e,
-					lineDiv,
-					col + 2
-				);
+				onCharClick( e, lineDiv, col + 2 );
 			};
 
 			lineDiv.appendChild(charSpan);
@@ -234,17 +190,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	function onCharClick(event, lineDiv, col){
 
-		const rowIndex =
-			Array.from(matrixDiv.children)
-			.indexOf(lineDiv);
+		const rowIndex = Array.from(matrixDiv.children).indexOf(lineDiv);
 
 		if(currentEditableLine === rowIndex){
 
 			if(col >= 2){
-				showCharPopup(
-					event,
-					lineDiv.children[col]
-				);
+				showCharPopup( event, lineDiv.children[col] );
 			}
 		}
 		else {
@@ -258,37 +209,19 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	function setEditableRow(rowIndex){
 
-		const allLines =
-			Array.from(matrixDiv.children);
+		const allLines = Array.from(matrixDiv.children);
 
 		allLines.forEach((lineDiv, idx) => {
-
 			const isEditable = idx === rowIndex;
+			lineDiv.classList.toggle( 'editable-line', isEditable );
+			const prefix = isEditable ? '> ' : '  ';
 
-			lineDiv.classList.toggle(
-				'editable-line',
-				isEditable
-			);
-
-			const prefix =
-				isEditable ? '> ' : '  ';
-
-			lineDiv.childNodes[0].textContent =
-				prefix[0];
-
-			lineDiv.childNodes[1].textContent =
-				prefix[1];
+			lineDiv.childNodes[0].textContent = prefix[0];
+			lineDiv.childNodes[1].textContent = prefix[1];
 
 			if(isEditable){
-
 				currentEditableLine = idx;
-
-				editableLineSpanSet =
-					new Set(
-						Array.from(
-							lineDiv.childNodes
-						).slice(2)
-					);
+				editableLineSpanSet = new Set( Array.from( lineDiv.childNodes ).slice(2) );
 			}
 		});
 	}
@@ -298,26 +231,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 	 */
 
 	function showCharPopup(event, charSpan){
-
 		event.stopPropagation();
-
 		charPopup.innerHTML = '';
-
 		charPopup.style.display = 'flex';
-
 		charPopup.style.flexDirection = 'row';
-
 		charPopup.style.gap = '2px';
-
 		const currentChar = charSpan.textContent;
-
 		CHAR_SET.forEach(c => {
-
-			const option =
-				document.createElement('div');
-
+			const option = document.createElement('div');
 			option.className = 'char-option';
-
 			option.textContent = c;
 
 			if(c === currentChar){
@@ -325,31 +247,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 
 			option.onclick = (e) => {
-
 				e.stopPropagation();
-
 				charSpan.textContent = c;
-
+				charSpan.classList.add('edited');
 				charPopup.style.display = 'none';
-
 				updateEditableLineFromSpans();
 			};
 
 			charPopup.appendChild(option);
 		});
 
-		const rect =
-			charSpan.getBoundingClientRect();
+		const rect = charSpan.getBoundingClientRect();
 
-		charPopup.style.top =
-			`${rect.bottom + window.scrollY}px`;
+		charPopup.style.top = `${rect.bottom + window.scrollY}px`;
 
-		charPopup.style.left =
-			`${rect.left + window.scrollX}px`;
+		charPopup.style.left = `${rect.left + window.scrollX}px`;
 	}
 
 	document.addEventListener('click', (e) => {
-
 		if(!charPopup.contains(e.target)){
 			charPopup.style.display = 'none';
 		}
@@ -369,19 +284,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 			return;
 		}
 
-		const spans =
-			Array.from(lineDiv.children)
-			.slice(2);
-
-		const seq =
-			spans.map(
-				span => span.textContent
-			).join('');
+		const spans = Array.from(lineDiv.children).slice(2);
+		const seq = spans.map( span => span.textContent ).join('');
 
 		/*
 		 * authoritative raw sequence
 		 */
-
 		lineDiv.dataset.sequence = seq;
 
 		if(activeCreature){
@@ -392,9 +300,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	/*
 	 * matrix history
 	 */
-
 	function addNewLine(line){
-
 		const lineDiv = createMatrixLine(
 			line,
 			true,
@@ -403,7 +309,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 		);
 
 		if(matrixDiv.firstChild){
-
 			matrixDiv.insertBefore(
 				lineDiv,
 				matrixDiv.firstChild
@@ -413,72 +318,97 @@ document.addEventListener("DOMContentLoaded", async () => {
 			matrixDiv.appendChild(lineDiv);
 		}
 
-		while(
-			matrixDiv.childNodes.length
-			> historySize
-		){
-			matrixDiv.removeChild(
-				matrixDiv.lastChild
-			);
+		while( matrixDiv.childNodes.length > historySize ){
+			matrixDiv.removeChild( matrixDiv.lastChild );
 		}
 
 		setEditableRow(0);
-
 		matrixDiv.scrollTop = 0;
-
 		lastRes = line;
 	}
 
-	/*
-	 * next step
-	 */
-
-	nextBtn.onclick = () => {
-
+	function triggerNextStep(){
 		if(currentEditableLine === null){
 			return;
 		}
-
-		const lineDiv =
-			Array.from(matrixDiv.children)
-			[currentEditableLine];
-
+		// TODO clear top of history! (above edited line)
+		// TODO (elsewhere) allow only a single line edit
+	
+		const lineDiv = Array.from(matrixDiv.children)[currentEditableLine];
+	
 		if(!lineDiv){
 			return;
 		}
-
+	
 		const seq = lineDiv.dataset.sequence;
-
+	
 		if(typeof seq !== 'string'){
-
-			console.error(
-				"invalid sequence:",
-				seq
-			);
-
+			console.error( "invalid sequence:", se );
 			return;
 		}
-
+	
 		//console.log("sending:", seq);
-
 		ws.send(seq);
-	};
+	}
+
+	function my_setInterval(new_interval) {
+		if (intervalId != null) {
+			clearInterval(intervalId);
+		}
+		if(new_interval !== null) {
+			if(ws.readyState !== WebSocket.OPEN){
+				console.log("WS connection was lost")
+				return null;
+			}
+			triggerNextStep();
+			intervalId = setInterval(triggerNextStep, new_interval);
+		}
+		autoIntervalMs = new_interval
+	}
+
+	nextBtn.onclick = () => {
+		if (autoIntervalMs !== null) {
+			my_setInterval(null);
+			toggleWalk.classList.remove('active')
+			toggleRun.classList.remove('active')
+		} else {
+			triggerNextStep();
+		}
+	}
+
+	toggleWalk.onclick = () => {
+		toggleRun.classList.remove('active')
+		if (autoIntervalMs === 1000) {
+			my_setInterval(null);
+			toggleWalk.classList.remove('active')
+		} else {
+			my_setInterval(1000);
+			toggleWalk.classList.add('active')
+		}
+	}
+
+	toggleRun.onclick = () => {
+		toggleWalk.classList.remove('active')
+		if (autoIntervalMs === 100) {
+			my_setInterval(null);
+			toggleWalk.classList.remove('active')
+			toggleRun.classList.remove('active')
+		} else {
+			my_setInterval(100);
+			toggleRun.classList.add('active')
+		}
+	}
+
 
 	/*
 	 * creatures list
 	 */
-
 	async function openCreatureList(){
 
-		const resp =
-			await fetch('/api/creatures');
+		const resp = await fetch('/api/creatures');
 
 		if(!resp.ok){
-
-			console.error(
-				"failed to fetch creatures"
-			);
-
+			console.error("failed to fetch creatures");
 			return;
 		}
 
@@ -487,20 +417,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 		creatureList.innerHTML = '';
 
 		if(creatures.length === 0){
-
-			creatureList.innerHTML =
-				'<p>No creatures yet.</p>';
-		}
-		else {
-
+			creatureList.innerHTML = '<p>No creatures yet.</p>';
+		} else {
 			creatures.forEach(creature => {
-
-				const div =
-					document.createElement('div');
-
-				div.className =
-					'creature-entry';
-
+				const div =	document.createElement('div');
+				div.className = 'creature-entry';
 				div.innerHTML = `
 					<h3>${creature.name}</h3>
 					<div>
@@ -518,67 +439,56 @@ document.addEventListener("DOMContentLoaded", async () => {
 				`;
 
 				div.onclick = () => {
-
 					loadCreature(creature);
-
-					creatureListDialog
-						.classList
-						.add('hidden');
+					creatureListDialog.classList.add('hidden');
 				};
 
 				creatureList.appendChild(div);
 			});
 		}
 
-		creatureListDialog
-			.classList
-			.remove('hidden');
-
+		creatureListDialog.classList.remove('hidden');
 		menu.classList.remove('open');
 	}
 
 	myCreaturesBtn.onclick = openCreatureList;
 
 	closeCreatureListBtn.onclick = () => {
-
-		creatureListDialog
-			.classList
-			.add('hidden');
+		creatureListDialog.classList.add('hidden');
 	};
 
-	/*
-	 * creature loading
-	 */
-
-	function loadCreature(creature){
-
+	async function loadCreature(creature){
 		activeCreature = creature;
-		// TODO let server know the creature name NOTE limit to 1 creature per user unless paid fee?
+		if ( creature === null ) {
+			console.log("TODO this should not happen (all user's creatures are dead?)");
+			return;
+		}
 
-		creatureNameLabel.innerHTML =
-			creature.name;
+		// letting server know the creature name
+		const resp = await fetch(
+			'/api/creatures/activate',
+			{
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify( creature )
+			}
+		);
 
+		creatureNameLabel.innerHTML = creature.name;
 		matrixDiv.innerHTML = '';
 
-		lastRes =
-			creature.birth_sequence;
-
-		addNewLine(
-			creature.current_sequence
-		);
-
+		lastRes = creature.birth_sequence;
+		addNewLine( creature.current_sequence );
 		currentEditableLine = 0;
 
-		console.log(
-			"Loaded creature:",
-			creature.name
-		);
+		console.log("Loaded creature:", creature.name);
 	}
 
 	/*
 	 * initial load
 	 */
-
 	const resp = await fetch('/api/creatures');
 
 	if(!resp.ok){
@@ -587,33 +497,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	const creatures = await resp.json();
 
-	/*
-	 * no creatures
-	 */
-
 	if(creatures.length === 0){
-
-		creatureDialog
-			.classList
-			.remove('hidden');
-
+		creatureDialog.classList.remove('hidden');
 		return;
 	}
 
-	/*
-	 * exactly one creature
-	 */
-
 	if(creatures.length === 1){
-
 		loadCreature(creatures[0]);
-	}
-
-	/*
-	 * multiple creatures
-	 */
-
-	else {
+	} else {
 		openCreatureList();
 	}
 });

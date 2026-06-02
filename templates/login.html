@@ -19,7 +19,7 @@
     <label>Remember Me <input type="checkbox" name="remember" id="remember" disabled></label>
     <span>(store login data and user data in a cookie)</span>
     <br>
-    <button type="submit" id="submitBtn" disabled>Login</button>
+    <button type="submit" id="submitBtn">Login</button>
 </form>
 
 <p id="error-msg" style="color:red;"></p>
@@ -40,12 +40,12 @@ document.addEventListener('DOMContentLoaded', () => {
             emailError.textContent = "Please enter a valid email address.";
             // Disable other fields
             rememberCheckbox.disabled = true;
-            submitBtn.disabled = true;
+            //submitBtn.disabled = true;
         } else {
             emailError.textContent = "";
             // Enable other fields
             rememberCheckbox.disabled = false;
-            submitBtn.disabled = false;
+            //submitBtn.disabled = false;
         }
     });
 
