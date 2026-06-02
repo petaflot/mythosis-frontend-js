@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mythosis</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<div id="header">
+	<h1>Mythosis - Genetics</h1>
+</div>
+
+<h2>This is a draft!</h2>
+
+<pre>
+dimensions... blind/deaf people.... call of distress: wrong moves reduce your freedom of movement
+
+2. How the splitting is done within a chain
+
+Let’s take an example DNA strand:
+
+5’–A T G C C A G T T A C–3’
+    Directionality: DNA has a 5’ end and a 3’ end. Enzymes always read from 5’ to 3’.
+    Grouping into codons: Starting from the “start codon,” the bases are read in consecutive groups of three:
+
+ATG CCA GTT AC…
+    ATG → start codon (codes for methionine)
+    CCA → codes for proline
+    GTT → codes for valine
+    AC… → next codon (must be a complete triplet, otherwise translation stops or frameshift occurs)
+    No overlapping: Once a base is used in one codon, it is not reused in the next codon.
+    Example: In ATG CCA, the “G” in ATG is part of that codon only, not the next.
+    This is called the non-overlapping reading frame.
+    Start and stop codons:
+    Start codon (usually ATG) signals where to begin reading.
+    Stop codons (TAA, TAG, TGA) signal where to stop. This ensures proteins are the correct length.
+
+Why three bases per codon?
+
+This is dictated by combinatorial logic:
+    DNA has 4 types of bases.
+    Proteins are made of 20 standard amino acids.
+
+If we tried single bases to encode amino acids:
+41=4 “words”
+
+→ Not enough (only 4 amino acids can be coded).
+
+If we tried doublets (pairs):
+42=16 “words”
+
+→ Still not enough (16 < 20 amino acids).
+
+If we use triplets:
+43=64 “words”
+
+→ More than enough for 20 amino acids. The extra codons are “redundant” and act as degeneracy in the genetic code (multiple codons can specify the same amino acid).
+
+✅ So the reason DNA is read in triplets is purely mathematical: it allows coding of all amino acids efficiently using only four bases.
+
+
+3. Do carbon-based lifeforms exhibit quadruplets?
+
+By “quadruplets,” I assume you mean reading four bases at a time instead of three (triplets) to encode amino acids.
+
+    Standard biology: Proteins are always encoded by triplets (codons).
+
+    Quadruplet codons: These have been experimentally created in the lab using synthetic biology. Scientists have designed systems where four-base codons are read by engineered tRNAs and ribosomes.
+
+Stability and predictability
+
+    Natural occurrence: Extremely rare or nonexistent; the natural genetic code is triplet.
+
+    Stability: Quadruplets are less stable and less efficient, because:
+
+        The ribosome is optimized for 3-base reading frames.
+
+        Frameshifts occur easily when reading quadruplets, leading to misfolded proteins.
+
+    Predictability: In lab systems, you can predict what quadruplet codons encode, but only if you engineer both the tRNA and ribosome. Unmodified cells cannot reliably use quadruplets.
+
+✅ So in natural carbon-based life, triplets dominate because they are evolutionarily optimized. Quadruplets are possible, but synthetic, not naturally occurring, and have higher error rates.
+</pre>
+
+</body>
+</html>

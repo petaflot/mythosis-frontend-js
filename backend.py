@@ -20,7 +20,7 @@ from copy import copy
 from termcolor import cprint, colored
 from prettyprinter import pprint
 
-STR_LEN = 7#42
+STR_LEN = 7
 CHAR_SET = 'ACGT'	# TODO per-creature charset!
 
 app = Quart(__name__)
@@ -63,16 +63,18 @@ class Environment:
 		return True
 	
 	def stats(self):
+		from statistics import mean, median, stdev
 		values = [v for  _, v in self.resource_count.items()]
-		print("resource count details: ", values)
+		#print("resource count details: ", values)
 		return {
-			'resources_total': (tot := sum(values)),
+			#'type': 'env_stats',
+			#'resources_total': sum(values),
 			'resource_min': min(values),
 			'resource_max': max(values),
-			'resources_avg': round(tot/len(values), 3),
-			'resources_mean': -1,
-			'resources_median': -1,
-			'bucket_value': -1,	# how much cash is here for the winner(s)
+			'resources_mean': round(mean(values), 2),
+			'resources_median': round(median(values), 2),
+			'resources_stdev': round(stdev(values), 2),
+			'bucket_value': -1,	# TODO how much cash is here for the winner(s)
 		}
 
 	def bucket_fill(self, who, what, count, seed=None):
@@ -94,6 +96,8 @@ class Environment:
 
 RESOURCE_LOCATOR = 0
 local_environment = Environment(resources_list, resource_count)
+from datetime import datetime
+ENV_UPDATE_TS = datetime.now()
 
 try:
 	from mitosis import Sequence
@@ -175,6 +179,8 @@ def current_user(start=False):
 
 # obvious ChatGPT NOTE current session storage is in-memory only ; restarting the server logs everyone out ; sessions won't work across multiple workers/processes
 valid_sessions = set()
+# for broadcast messages
+connected_clients = set()
 
 
 try:
@@ -197,6 +203,46 @@ def is_logged_in():
 	return session_token in valid_sessions
 
 
+"""
+	BROADCAST-RELATED FUNCTIONS AND ROUTES
+"""
+from asyncio import sleep as asleep, create_task, CancelledError
+from json import dumps as json_dumps
+async def broadcast():
+	dead = set()
+	print("broadcast(): started")
+
+	while True:
+		message = json_dumps( local_environment.stats() )
+
+		for client in connected_clients:
+			try:
+				await client.send(message)
+			except Exception as e:
+				print(f"Failed to send message to a client: {e}")
+				deat.add(client)
+
+		connected_clients.difference_update(dead)
+
+		await asleep(5)
+
+
+@app.before_serving
+async def startup():
+    app.periodic_task = create_task(broadcast())
+
+
+@app.after_serving
+async def shutdown():
+    app.periodic_task.cancel()
+    try:
+        await app.periodic_task
+    except CancelledError:
+        pass
+
+"""
+	TEMPLATE ROUTES
+"""
 @app.route('/')
 async def index():
 	if is_logged_in():
@@ -294,12 +340,34 @@ async def play_autogol():
 		has_creatures=bool(user.get("creatures")),
 	)
 
-@app.route("/api/environment")
-async def api_environment_stats():
-	# NOTE we might prefer to use websockets for this
-	# TODO broadcast to all users
-	# TODO gather at most Hz
-	return jsonify( local_environment.stats() )
+
+@app.route('/rules')
+async def game_rules():
+	return await render_template('rules.html')
+
+
+@app.route('/genetics')
+async def info_genetics():
+	return await render_template('genetics.html')
+
+
+@app.route('/bounty')
+async def feature_bounty():
+	return await render_template('feature_bounty.html')
+
+
+@app.route('/TODO')
+async def info_wip():
+	return await render_template('WIP.html')
+
+
+"""
+	API ROUTES
+"""
+@app.route("/api/user")
+async def api_user_stats():
+	"""show statistics about a user"""
+	# TODO show user stats
 
 @app.route("/api/bucket")
 async def api_bucket_fill():
@@ -315,7 +383,6 @@ async def api_bucket_fill():
 		local_environment.bucket_fill( user, data['what'], data['count'] )
 	except KeyError:
 		return jsonify({"error": "invalid request"}), 401
-	
 	
 
 @app.route("/api/creatures")
@@ -365,6 +432,7 @@ async def api_creatures_create():
 		"creature": creature,
 	})
 
+
 @app.route("/api/creatures/activate", methods=["POST"])
 async def api_creatures_activate():
 	user = current_user()
@@ -404,33 +472,42 @@ from custom_exceptions import MutationImpossible, StasisAchieved, ForcedMutation
 
 @app.websocket('/ws')
 async def ws_play():
-	while True:
-		data = await websocket.receive()
+	connected_clients.add(websocket._get_current_object())
 
-		try:
+	try:
+		while True:
+			data = await websocket.receive()
+
 			try:
-				ALPHA.step(data)
+				try:
+					ALPHA.step(data)
 
-			except ForcedMutation as e:
-				session_token = websocket.scope['headers'][10][1].split(b'; ')[2]
-				if session_token.startswith(b'session_token='):
-					session_token = session_token[14:]
-				else:
-					cprint(f"Tampering of websocket data detected", 'red')	# TODO full logging
-					
-				cprint(f"User with {session_token=} requested and got {e.count} custom mutations!", 'magenta')	# TODO
+				except ForcedMutation as e:
+					session_token = websocket.scope['headers'][10][1].split(b'; ')[2]
+					if session_token.startswith(b'session_token='):
+						session_token = session_token[14:]
+						# TODO check within valid_sessions!
+					else:
+						cprint(f"Tampering of websocket data detected", 'red')	# TODO full logging
+						
+					cprint(f"User with {session_token=} requested and got {e.count} custom mutations!", 'magenta')	# TODO
 
-		except MutationImpossible as e:
-			await websocket.send(str(e))
-			# TODO actually kill creature (and release resources?) ref: FHR83KXZ
-		except ValueError:
-			pass # TODO exception handling can be removed once FHR83KXZ is cleared
-		except StasisAchieved as e:
-			# TODO add support for this condition in JS!
-			await websocket.send(str(e))
-		else:
-			new_string = ALPHA.active_sequence
-			await websocket.send(new_string)
+			except MutationImpossible as e:
+				await websocket.send(str(e))
+				# TODO actually kill creature (and release resources?) ref: FHR83KXZ
+			except ValueError:
+				pass # TODO exception handling can be removed once FHR83KXZ is cleared
+			except StasisAchieved as e:
+				# TODO add support for this condition in JS!
+				await websocket.send(str(e))
+			else:
+				new_string = ALPHA.active_sequence
+				await websocket.send(new_string)
+
+	except Exception as e:
+		print(f"Connection closed: {e}")
+	finally:
+		connected_clients.remove(websocket._get_current_object())
 
 
 if __name__ == '__main__':

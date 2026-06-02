@@ -1,7 +1,5 @@
 // vim: noet ts=4 number
 
-// vim: noet ts=4 number
-
 document.addEventListener("DOMContentLoaded", async () => {
 
 	let activeCreature = null;
@@ -12,6 +10,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	const menuBtn = document.getElementById('menuBtn');
 	const menu = document.getElementById('menu');
+
+	const environmentBox = document.getElementById('sidebar_0');
+	const creatureViewBox = document.getElementById('sidebar_1');
+	const customViewBox = document.getElementById('sidebar_2');
 
 	const myCreaturesBtn = document.getElementById('myCreaturesBtn');
 	const creatureListDialog = document.getElementById('creatureListDialog');
@@ -54,11 +56,32 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	ws.onmessage = (event) => {
-		const newSeq = event.data;
+		try {
+			const data = JSON.parse(event.data);
+			//console.log("Environment stats:", data.resources_total, data.resource_min, data.resource_max, data.resources_mean, data.resources_stdev, data.resources_median, data.bucket_value);
+			environmentBox.innerHTML = "<h1 class='infobox'>Environment statistics</h1>"+
+				"<table class='infobox'>"+
+					//"<tr><td>Resources total</td><th>"+data.resources_total+"</th></tr>"+
+					"<tr><td>Resources <small>min/max</small></td><th>"+data.resource_min+"/"+data.resource_max+"</th></tr>"+
+					"<tr><td>Resources <small>avg/dev/median</small></td><th>"+data.resources_mean+"/"+data.resources_stdev+"/"+data.resources_median+"</th></tr>"+
+					"<tr><td>Bucket value</td><th>"+data.bucket_value+" ₿</th></tr>"+
+					"<tr><td>Updated</td><th>TODO secs. ago</th></tr>"+
+				"</table>"
+		} catch {
+			// TODO process Exception messages (see custom_exceptions.py)
+			addNewLine(event.data);
+		}
 
-		//console.log("received:", newSeq);
-
-		addNewLine(newSeq);
+		/*
+    	switch(data.type) {
+    	    case "env_stats":
+    	        break;
+    	    //case "creature_stats":
+    	    //    console.warn("Creature stats:", data.level, data.message);
+    	    //    break;
+    	    default:
+    	        console.log("Unknown message type", data);
+    	}*/
 	};
 
 	/*

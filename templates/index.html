@@ -3,148 +3,68 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Matrix UI</title>
+<title>Mythosis</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 
 <div id="header">
-	<h1>AutoGOL</h1>
+	<h1>Mythosis</h1>
+
+	<p><a href="/play">Play now!</a></p>
+	<p><a href="/rules">Game Mechanics &amp; Rules</a></p>
+	<p><a href="/genetics">Genetics</a></p>
+	<p><a href="/bounty">Feature Bounty</a></p>
 </div>
 
-<p>AutoGOL is... (dwarf fortress) ; silicon-based life-forms, not ACGT but sth else.. creature with genome of length is (at least!) base-1 (l-1 if not looped_genome else l)-dimensional
+<center>
+<iframe width="560" height="315" src="https://youtu.be/-CxIgAhAd8U" frameborder="0" allowfullscreen style="margin-top: 1em;"></iframe>
+<br><a href="https://youtu.be/-CxIgAhAd8U">Watch on Youtube</a>
+</center>
 
-Fuzzy logic (la logique floue!)
+<p>In a Universe of great many dimensions lies our known universe, along with a practically infinite number of parallel universes. Just like our universe contains a practically infinite number of galaxies, each galaxy a practically infinite number of planets, each planet with a practically infinite number of sand grains.</p>
 
-Polymorphic, apomictic creatures live in an environment (the Mythosis) with finite resources, mutations are deterministic based on the relative concentration of different "elements" inside this environment : creatures *try* to replicate themselves to their identical selves, but may fail to if the environment is unfavorable: when this happens, the genome cannot be altered arbitrarily and only a subset of the possible combinations are available.
+<p>This Greater Universe is populated by a number of species and creatures that coexist simultaneously in a number of lesser universes, yet most of them are unaware of this fact. They are aware, however, that a great danger lurks in the shadows, hidden under a vast number of appearance, causing confusion, hate and despair.</p>
 
-they use “DNA-like” molecules but not A, C, G, T, we should pick four (or more) letters that sound plausible but chemically distinct. Some options:
-    R (Rylamine) – similar to adenine
-    S (Sylcine) – similar to cytosine
-    Q (Quarnine) – similar to guanine
-    T (Tethine) – similar to thymine
-
-So a silicon-DNA (SiDNA) double helix could pair R–T and S–Q (or any novel pairing).
-
-The molecule is called SiGenetic Acid (SiGA), or more formally: Silicic Nucleic Acid (SiNA) (attempt to a consensus is still on-going)
-
-1. Genus/Species-level Naming
-
-Genus:
-    Silicella – diminutive, “little silicon being”
-
-Species names reflect genome structure:
-    circulata – circular genome
-    linearis – linear genome
-    multiplex – multiple chromosomes
-
-Some species group names are:
-    Silicivita circulata – circular chromosome silicon life
-    Apomosilica multiplex – multiple linear chromosomes
-    Chrysosilica – metallic, crystalline structue (“chryso” = gold/metallic)
-
-
-2. How the splitting is done within a chain
-
-Let’s take an example DNA strand:
-
-5’–A T G C C A G T T A C–3’
-    Directionality: DNA has a 5’ end and a 3’ end. Enzymes always read from 5’ to 3’.
-    Grouping into codons: Starting from the “start codon,” the bases are read in consecutive groups of three:
-
-ATG CCA GTT AC…
-    ATG → start codon (codes for methionine)
-    CCA → codes for proline
-    GTT → codes for valine
-    AC… → next codon (must be a complete triplet, otherwise translation stops or frameshift occurs)
-    No overlapping: Once a base is used in one codon, it is not reused in the next codon.
-    Example: In ATG CCA, the “G” in ATG is part of that codon only, not the next.
-    This is called the non-overlapping reading frame.
-    Start and stop codons:
-    Start codon (usually ATG) signals where to begin reading.
-    Stop codons (TAA, TAG, TGA) signal where to stop. This ensures proteins are the correct length.
-
-Why three bases per codon?
-
-This is dictated by combinatorial logic:
-    DNA has 4 types of bases.
-    Proteins are made of 20 standard amino acids.
-
-If we tried single bases to encode amino acids:
-41=4 “words”
-
-→ Not enough (only 4 amino acids can be coded).
-
-If we tried doublets (pairs):
-42=16 “words”
-
-→ Still not enough (16 < 20 amino acids).
-
-If we use triplets:
-43=64 “words”
-
-→ More than enough for 20 amino acids. The extra codons are “redundant” and act as degeneracy in the genetic code (multiple codons can specify the same amino acid).
-
-✅ So the reason DNA is read in triplets is purely mathematical: it allows coding of all amino acids efficiently using only four bases.
-
-
-3. Do carbon-based lifeforms exhibit quadruplets?
-
-By “quadruplets,” I assume you mean reading four bases at a time instead of three (triplets) to encode amino acids.
-
-    Standard biology: Proteins are always encoded by triplets (codons).
-
-    Quadruplet codons: These have been experimentally created in the lab using synthetic biology. Scientists have designed systems where four-base codons are read by engineered tRNAs and ribosomes.
-
-Stability and predictability
-
-    Natural occurrence: Extremely rare or nonexistent; the natural genetic code is triplet.
-
-    Stability: Quadruplets are less stable and less efficient, because:
-
-        The ribosome is optimized for 3-base reading frames.
-
-        Frameshifts occur easily when reading quadruplets, leading to misfolded proteins.
-
-    Predictability: In lab systems, you can predict what quadruplet codons encode, but only if you engineer both the tRNA and ribosome. Unmodified cells cannot reliably use quadruplets.
-
-✅ So in natural carbon-based life, triplets dominate because they are evolutionarily optimized. Quadruplets are possible, but synthetic, not naturally occurring, and have higher error rates.
-
-diemsions... blind/deaf people.... call of distress: wrong moves reduce your freedom of movement
-
-
-add QRST bases!
-
-In the far reaches of the galaxy, far beyond the Foundations laid down by Hari Seldon, there exist lifeforms that laugh at the simple elegance of carbon. Their bodies shimmer in crystalline lattices, and their minds—if one could call it that—are etched in RSTQ, the four enigmatic runes of Silicic Nucleic Acid. Unlike the fragile double helix of Terran DNA, these strands coil, knot, and twist in ways that defy conventional comprehension. Some are circular, looping upon themselves like an ouroboros in zero gravity, while others stretch into infinite lattices, glinting under the light of distant quasars.
-
-They do not read their genetic code in the mundane triplets that govern Earthly life. Codons here are fluid, amorphous, stretching into quadruplets, quintuplets, or even longer chains dictated by the chemistry of the world around them. One day, an Rylamine might glimmer alone, a solitary beacon of instruction; the next, a cluster of Sylcines, Quarnines, and Thetines may converge, forming instructions written in a language that is alive and reactive to the very dust and gases that float through their orbiting systems. Redundancy is an alien concept—perhaps they have no need for error-checking; perhaps the universe itself edits their scripts, folding mistakes into evolution like a hand in a game of interstellar poker.
-
-Mutations are deliberate, sculpted by the environment with a subtlety that would make the supercomputers of the Matrix weep. The relative concentration of elements dictates which sequences survive, which blossom into patterns of behavior, and which vanish, leaving nothing but crystalline ghosts in their wake. One can almost hear the whispers of these instructions, a cosmic echo reminiscent of Marvin lamenting in the corridors of Hitchhiker’s Guide, or the psychohistory equations silently humming beneath the Foundation’s archives.
-
-Some observers speculate that these beings have no strict directionality—they laugh at 5’ and 3’ ends, ignoring linearity as one might ignore a dead code snippet in a program. Their genomes flow like the streams of cyberspace in the Matrix, unrestricted and omnidirectional, folding reality to their will. In the megastructures of the Blame! universe, where AI architectures overgrow and devour the old, one could imagine RSTQ sequences pulsing like digital synapses, each base a key to the labyrinthine network of existence.
-
-And yet, despite all their sophistication—or because of it—these lifeforms remain unknowable, their logic alien, their intentions inscrutable. Are they smarter than carbon-based intelligence, or simply different, dancing to the tune of chemistry rather than cognition? Perhaps if you stared long enough at an RSTQ strand, you might glimpse the echoes of a Galactic Library, where the fate of stars, planets, and civilizations is encoded not in probabilities, but in the crystalline script of silicate life.
-
-
-They can (sort-of?) travel through time and space thanks to their unique ability to mutate - and this is where they need your help!
-
-
-additional clauses:
-- 1 satoshi per resource added ; odd goes to me, even goes to bucket
-- last player standing gets content of bucket
-- players can stop game with absolute majority and split bucket equally
-- when stasis (no more possible mutations) has been achieved, level up! (one more pair is added left or right)
-- forced mutations each cost 1 satoshi ; 100 forced mutations are offered to each user ; a creature cannot be played if the user has less credit than the length of that creature. in the future, it will be possible to use a previous step (TODO in javascript) ; mutation count relative to last real step
-- with each step, creatures get tired. they rest when still. they can walk for around 8 hours of continuous walking per day ; recovery rate may depend on their size (genome length)
-
-
-
-
-
+<p>A group of species living in this Greater Universe has reached out for help ; they are polymorphic, apomictic creatures called <i>Silicella</i> that try to survive in what they call <em>The Mythosis</em> ; their bodies shimmer in crystalline lattices, and their minds —&nbsp;if one could call it that&nbsp;— are etched in RSTQ, the four enigmatic runes of Silicic Nucleic Acid. like us, they are built around four different DNA-like molecules but instead of Adenine, Guanine, Cyanine and Thymine their structure is said to be Silicium-based and the four bases are:
+<ul>
+	<li>Quarnine (Q)</li>
+	<li>Rylamine (R)</li>
+	<li>Sylcine (S)</li>
+	<li>Tethine (T)</li>
+</ul>
+Thsese form a molecule called SiGenetic Acid (SiGA), or more formally: Silicic Nucleic Acid (SiNA) -+an attempt to a consensus is still on-going+- forming a double helix that pair R–T and S–Q bases, and it has been established that upon replication their mutations are not random, rather very much influenced by the environmental conditions. 
 </p>
-<p><i>Youtube video</i></p>
-<p><a href="/play">Play now!</a></p>
 
+<h2>The Mythosis</h2>
+<p>As one should now expect, the Mythosis is not practically infinite, and in fact quite the opposite ; it is reasonably small and the resources it holds are crucially lacking, thus causing great and cascading losses amongst the Mythosians who happen to exhibit properties that are for us quite unusual:
+<ul>
+	<li>they are single-cell, and mostly single-chromosomal</li>
+	<li>they move around by a mechanism somewhat similar to our Terrean mitosis, but what is for us a replication is to them closer to transmutation</li>
+	<li>it was shown that their transmutational behaviour is mostly deterministic, and they have praactically no control over it</li>
+	<li>they are mostly limited to a subset of their own perceptive universe, sort-of-like a fly trying to escape through a window</li>
+	<li>and with a little help, they are able to travel through space <em>and</em> time but conversely and strangely engouh, the genetic sequence of a creature also determines when and where it is located</li>
+</ul>
+</p>
+
+<h2>The Silicella</h2>
+<p>The <i>Genus Silicella</i> - diminutive for <i>“little silicon being”</i> - have at least four different super-species (it is now obvious that their taxonomy is unlike ours), which reflect their genome structure:
+<ul>
+	<li>Silicivta Circulata – circular genome</li>
+	<li>Apomosilica Linearis – linear genome</li>
+	<li>Chrysosilica Uniplex – single chromosome, with a metallic, crystalline structue</li>
+	<li>Flaposilica Multiplex – multiple chromosomes, soft and bouncy, rather unstable</li>
+</ul>
+The Silicella do not read their genetic code in the mundane triplets that govern Earthly life. Codons here are fluid, amorphous, stretching into quadruplets, quintuplets, or even longer chains dictated by the chemistry of the world around them. Occasionally, an Rylamine might glimmer alone, a solitary beacon of instruction; the next, a cluster of Sylcines, Quarnines, and Thetines may converge, forming instructions written in a language that is alive and reactive to the very dust and gases that float through their orbiting systems. Redundancy is an alien concept — perhaps they have no need for error-checking ; perhaps the universe itself edits their scripts, folding mistakes into evolution like a hand in a game of interstellar poker.
+
+Mutations are deliberate, sculpted by the environment with a subtlety that would make the supercomputers of the Matrix weep. The relative concentration of elements dictates which sequences survive, which blossom into patterns of behavior, and which vanish, leaving nothing but crystalline ghosts in their wake.
+
+Some observers speculate that these beings have no strict directionality—they laugh at 5’ and 3’ ends, ignoring linearity as one might ignore a dead code snippet in a program. Their genomes flow like the streams of cyberspace in the Matrix, unrestricted and omnidirectional, folding reality to their will. Embedded deep in the microstructure of our most advanced technology, where AI architectures overgrow and devour the lame, one could imagine RSTQ sequences pulsing like digital synapses, each base a key to the labyrinthine network of existence.
+
+And yet, despite all their sophistication —&nbsp;or because of it&nbsp;— these lifeforms remain unknowable, their logic alien, their intentions inscrutable. Are they smarter than carbon-based intelligence, or simply different, dancing to the tune of chemistry rather than cognition? Perhaps if you stared long enough at an RSTQ strand, you might glimpse the echoes of a Galactic Library, where the fate of stars, planets, and civilizations is encoded not in probabilities, but in the crystalline script of silicate life.
+</p>
+
+<!-- Fuzzy logic (la logique floue!), Shadow theory -->
 
 </body>
 </html>

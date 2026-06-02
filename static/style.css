@@ -7,7 +7,8 @@ body, html {
 	font-family: monospace;
 	background-color: black;
 	color: #0f0;
-	overflow: hidden;
+	/*overflow: hidden;*/
+	font-size: 1.25em;
 }
 
 /* Header */
@@ -32,23 +33,6 @@ body, html {
 #main {
 	display: flex;
 	height: calc(100% - 50px);
-}
-
-/* Matrix panel */
-#matrix {
-	width: 70%;
-	height: 100%;
-	overflow: hidden;
-	padding: 10px;
-	box-sizing: border-box;
-	display: flex;
-	flex-direction: column;
-	justify-content: flex-end;
-}
-.matrix-line {
-	white-space: pre;
-	cursor: pointer;
-	font-size: 2em;
 }
 
 /* Sidebar */
@@ -227,4 +211,16 @@ button.active {
 
 .creature-entry h3 {
 	margin: 0 0 6px 0;
+}
+
+/* health monitor */
+div.health {
+	width: 10em;
+	background-color: #ff3300;
+}
+
+div#health_ok {
+	width: 70%;	/* TODO */
+	background-color: #55ff00;
+	overflow: hidden;
 }

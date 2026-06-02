@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mythosis</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<div id="header">
+	<h1>Mythosis - Game Mechanics</h1>
+</div>
+
+<h2>Bucket</h2>
+The bucket is the environment all creatures live in ; you can see it as a puddle full of life and other elements (elementary resources) in unknown concentrations (but some statistics are available to help you make the wise decision and deduce more information about the environment and the algorithm as a whole).
+<ol>
+	<li>as the game takes place, the bucket will gradually fill with prize money (see <i>In-game value</i> below)</li>
+	<li>the player with the last standing creature gets the content of bucket</li>
+	<li>players may chose to stop the game (absolute majority is required) and split bucket equally between participants ; rounding errors remain to respawn a new bucket</li>
+	<li>at the moment, only one bucket exists ; more may be added in the future to provide some level of balance between players with different experience level and/or handicaps.</li>
+</ol>
+
+<h2>Elementary resources</h2>
+Elementary resources are similar to the elements as sorted by humans in Mendeleiev's periodic table of elements. See <a href="TODO">this table</a> for the AutoGOL equivalent.
+<ol>
+	<li>it costs one credit per resource added</li>
+	<li>players cannot chose exactly <i>which</i> resource is added, but it is statistically balanced between all users</li>
+	<li>as a mathematical consequence of the mutational algorithm, some resources may become more scarce than others ; I have no control over it and only have a faint idea of which they may be (technically and because of the super-symmetry of the implementation, it's quite irrelevant)</li>
+	<li>it may happen that a creature becomes unable to mutate (spontaneously or forcibly) because one or more required elements are missing from the environment: <em>when this happens, the creature dies</em>. To avoid this, keep an eye on the environment statistics and throw something in the puddle (one credit per element added) ; since all creatures share the same bucket, everyone can benefit from it. Players should note that <em>as long as one valid mutation is allowed, it will take place</em> (there are no "tough luck" deaths). It is saif that on occasions, their SiDNA can instead break appart and stay in the same organism, thus giving birth to multi-chromosomal entities.</li>
+</ol>
+
+<h2>Mutations</h2>
+Mutations happen at each step (see below) of a creature ; since the mutational space may get <em>very</em> large and it is therefore computationally too expensive to keep track of a mutational sequence that is bound to be somewhat boring and definitely arbitrary (this is directly derived from the multidimensional nature of the algorithm), the relative concentration of the elements present in the environment is used (alongside the natural tendency of each genomic sequence to favor one or the other while mutating) to generate a weighed pseudo-random choice (in practice, randomness has relatively little effect). The algorithm has been tweaked in order to favor a little more mutations that could be expected in nature (we don't want the game to be difficult <i>and</i> boring, do we?).
+	<h3>Spontaneous mutations</h3>
+	<ol>
+		<li>creatures spontaneously mutate with each step</li>
+		<li>spontaneous mutations are free</li>
+		<li>as a direct consequence of the mutational algorithm, spontaneous mutations bind creatures to a subspace of their environment</li>
+		<li>spontaneous mutations will <em>almost never</em> lead to <i>Stasis</i> (see below)</li>
+	</ol>
+	
+	<h3>Forced mutations</h3>
+	<ol>
+		<li>forced mutations each cost one game credit per pair alteration (any number of pair alterations may happen at once)</li>
+		<li>a creature cannot be played if the user has less credit than the length of that creature (this is due to a technical limitation related to computing resource management and fraud prevention)</li>
+		<li>for the player's comfort a creature can step back, but mutation count is relative to last real step</li>
+	</ol>
+
+<h2>Steps</h2>
+Creatures move around space and time in their environment with unitary steps. Steps can be triggered either manually, or automatically (<i>walk</i> and <i>run</i> modes).
+<ol>
+	<li>with each step, creatures get tired (half-life decay)</li>
+	<li>creatures rest when still (with a logarithmic upper limit), which allows them to to walk for approximately 8 continuous hours per day</li>
+	<li>recovery rate may depend on their size (genome length)</li>
+	<li>recovery parameters may be adjusted based on user experience and system load</li>
+</ol>
+
+<h2>Stasis</h2>
+<i>Stasis</i> is a rare and particular state where a genomic sequence only allows for a single solution for spontaneous mutations. When stasis has been achieved, the creature evolves, one more pair is added to the left or right of the genetic sequence, making the game incrementaly a little harder each time.
+
+<h2>In-game value</h2>
+	<h3>Free credit</h3>
+		Each new user, once their e-mail adress and mobile number have been verified, receives 100 (one hundred) free game credits. Additional credits may be purchased.
+
+	<h3>Micro transactions</h3>
+	As much as I would like to, I cannot run this game for free at the moment ; as a consequence, players may purchase in-game credit with Bitcoin.
+	<ol>
+		<li>at the time of this writing, one credit is worth 18 Satoshis ; this may be adapted to somewhat follow the global economy</li>
+		<li>of the amount spend for in-game credits, half (rounded down) goes to cover operational costs and salary, half (rounded up) goes to bucket ; this can be verified publicly on the blockchain by comparing all three wallets (<a href='TODO'>Incomming</a>, <a href='TODO'>Bucket</a>, <a href='TODO'>Operations</a>) and doing the maths yourself</li>
+	</ol>
+
+
+<h2>Rules and conditions</h2>
+<ol>
+	<li>hard limit of one account per physical person</li>
+	<li>the use of <i>artificial intelligence</i> makes little sense (you'd want to get a computer to do the fun stuff when you can have fun yourself?) and is discouraged (and probably useless anway)</li>
+	<li>processing time of in-game credit purchase depends on the blockchain</li>
+	<li>processing time of game rewards depends on the blockchain <em>and</em> some time for manual processing</li>
+</ol>
+
+<h2>Important notice</h2>
+ <em>Failure to comply with the above rules will result in a permanent ban of the user with no refund possible, with a penalty for all other users on the same vouching level (siblings) and a harder penalty for the sponsor. In short, do not attempt to cheat or real people may become very upset at you.</em>
+
+<h2>Ethical considerations</h2>
+Just like our current world, Mythosis can be both an competitive and/or a collaborative game, just like Battle Royale, Squid Game, and countless others. One sure thing is, real people are not supposed to die or get hurt: we have our virtual pet-creatures for this exact purpose.
+
+</body>
+</html>

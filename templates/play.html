@@ -6,6 +6,7 @@
 <title>Mitosis</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='matrix.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='infobox.css') }}">
 </head>
 <body>
 
@@ -21,7 +22,7 @@
 	</div>
 
 	<label id="creatureNameLabel">No creatures exist</label>
-	<div id="health">||||||---- TODO click to feed!</div>
+	<div class="health"><div id="health_ok">&nbsp;</div></div><!-- TODO -->
 	<button id="nextBtn">Take step</button>
 	<button id="walkBtn">Walk</button>
 	<button id="runBtn">Run</button>
@@ -31,9 +32,24 @@
 	<div id="matrix"></div>
 
 	<div id="sidebar">
-		<div class="placeholder" id='sidebar_0'><a href='/api/environment' target='_blank'>Environment statistics</a></div>
-		<div class="placeholder" id='sidebar_1'></div>
-		<div class="placeholder" id='sidebar_2'></div>
+		<div class="placeholder" id='sidebar_0'>
+			<h1 class='infobox'>Environment statistics</h1>
+			<table class='infobox'>
+				<tr><td>Resources <small>min/max</small></td><th>n/c</th></tr>
+				<tr><td>Resources <small>avg/dev/median</small></td><th>n/c</th></tr>
+				<tr><td>Bucket value</td><th>n/c ₿</th></tr>
+			</table>
+		</div>
+		<div class="placeholder" id='sidebar_1'>
+			<h1 class='infobox'>Creature statistics (TODO)</h1>
+			<table class='infobox'>
+				<tr><td>Name</td><td>n/c</td></tr>
+				<tr><td>Age</td><td>n/c</td></tr>
+				<tr><td>Step count</td><td>n/c<td></tr>
+				<tr><td>Mutation count</td><td>n/c</td></tr>
+			</table>
+		</div>
+		<div class="placeholder" id='sidebar_2'><h1 class='infobox'>Custom visualization (TODO)</h1></div> <!-- ie. Hilbert projection -->
 	</div>
 </div>
 
@@ -74,8 +90,8 @@
 <script>
 	const HAS_CREATURES = {{ 'true' if has_creatures else 'false' }};
 </script>
-
 <script src="{{ url_for('static', filename='script.js') }}"></script>
+<!--script src="{{ url_for('static', filename='extras.js') }}"></script-->
 
 </body>
 </html>
