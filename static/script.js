@@ -29,13 +29,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const nextBtn = document.getElementById('nextBtn');
 	const toggleWalk = document.getElementById('walkBtn');
 	const toggleRun = document.getElementById('runBtn');
+	const intervalWalk = 1000;
+	const intervalRun = 250;
 
 	const charPopup = document.getElementById('charPopup');
 
-	//const CHAR_SET = ['ｦ','ｧ','ｨ','ｩ'];
-	const CHAR_SET = ['A','C','G','T'];
+	const CHAR_SET = ['A','C','G','T'];	// TODO per-creature bases!
 
-	const historySize = 32;
+	const historySize = 32;	// TODO configurable/dynamic
 
 	let currentEditableLine = null;
 
@@ -189,16 +190,27 @@ document.addEventListener("DOMContentLoaded", async () => {
 	 */
 
 	function onCharClick(event, lineDiv, col){
-
 		const rowIndex = Array.from(matrixDiv.children).indexOf(lineDiv);
 
 		if(currentEditableLine === rowIndex){
 
 			if(col >= 2){
+		    	// stop running/walking
+		    	autoIntervalMs = null;
+		    	clearInterval(intervalId);
+				toggleWalk.classList.remove('active')
+				toggleRun.classList.remove('active')
+
 				showCharPopup( event, lineDiv.children[col] );
 			}
 		}
 		else {
+		    // stop running/walking
+		    autoIntervalMs = null;
+		    clearInterval(intervalId);
+			toggleWalk.classList.remove('active')
+			toggleRun.classList.remove('active')
+
 			setEditableRow(rowIndex);
 		}
 
@@ -208,7 +220,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	function setEditableRow(rowIndex){
-
 		const allLines = Array.from(matrixDiv.children);
 
 		allLines.forEach((lineDiv, idx) => {
@@ -378,23 +389,23 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	toggleWalk.onclick = () => {
 		toggleRun.classList.remove('active')
-		if (autoIntervalMs === 1000) {
+		if (autoIntervalMs === intervalWalk) {
 			my_setInterval(null);
 			toggleWalk.classList.remove('active')
 		} else {
-			my_setInterval(1000);
+			my_setInterval(intervalWalk);
 			toggleWalk.classList.add('active')
 		}
 	}
 
 	toggleRun.onclick = () => {
 		toggleWalk.classList.remove('active')
-		if (autoIntervalMs === 100) {
+		if (autoIntervalMs === intervalRun) {
 			my_setInterval(null);
 			toggleWalk.classList.remove('active')
 			toggleRun.classList.remove('active')
 		} else {
-			my_setInterval(100);
+			my_setInterval(intervalRun);
 			toggleRun.classList.add('active')
 		}
 	}

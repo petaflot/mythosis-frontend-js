@@ -20,7 +20,7 @@ from copy import copy
 from termcolor import cprint, colored
 from prettyprinter import pprint
 
-STR_LEN = 42
+STR_LEN = 7#42
 CHAR_SET = 'ACGT'	# TODO per-creature charset!
 
 app = Quart(__name__)
@@ -36,8 +36,8 @@ finally:
 	try:
 		from game_params import resource_count
 	except ImportError:
-		cprint("Info: using dummy resource count", 'yellow')
-		resource_count = {k: 3 for k in resources_list}	# integer value is arbitrary
+		cprint("Info: using default resource count", 'white')
+		resource_count = {k: 3 for k in resources_list}	# integer value is arbitrary, but seems like a good start
 
 
 class Environment:
@@ -45,15 +45,10 @@ class Environment:
 	def __init__(self, resources_list, resource_count):
 		self.resources_list = resources_list
 		self.resource_count = resource_count
-		#self._locked = False
+		self.res_count = len(resources_list)
 
 	def get_res_weights(self):
 		"""get relative weights of available resources"""
-		#if self._locked:
-		#	return None
-		#self._locked = True
-		values = [v for  _, v in self.resource_count.items()]
-		print(min(values), max(values), 'avg:', sum(values)/len(values))
 		return {res: c/sum(self.resource_count.keys()) for res, c in self.resource_count.items()}
 
 	def resource_swap(self, inbound, outbound):
@@ -66,7 +61,38 @@ class Environment:
 		self.resource_count = {k: self.resource_count[k] + inbound.count(k) - outbound.count(k) for k in self.resource_count.keys()}
 		#self._locked = False
 		return True
+	
+	def stats(self):
+		values = [v for  _, v in self.resource_count.items()]
+		print("resource count details: ", values)
+		return {
+			'resources_total': (tot := sum(values)),
+			'resource_min': min(values),
+			'resource_max': max(values),
+			'resources_avg': round(tot/len(values), 3),
+			'resources_mean': -1,
+			'resources_median': -1,
+			'bucket_value': -1,	# how much cash is here for the winner(s)
+		}
 
+	def bucket_fill(self, who, what, count, seed=None):
+		"""allows players to increase the size of the bucket"""
+		count += 1
+
+		match what:
+			case 'one':
+				# INABIAF: get one free!
+				self.resource_count[choice(self.resources_list)] += count
+			case 'mix':
+				while (count := count-1):
+					self.resource_count[choice(self.resources_list)] += 1
+			case 'all':
+				while (count := count-1):
+					self.resource_count[self.resources_list[RESOURCE_LOCATOR%self.res_count]] += 1
+			case _:
+				raise ValueError
+
+RESOURCE_LOCATOR = 0
 local_environment = Environment(resources_list, resource_count)
 
 try:
@@ -118,9 +144,10 @@ finally:
 				pass # TODO exception handling can be removed once FHR83KXZ is cleared
 
 
+# TODO it should not be possible for two creatures to have both the same name and birth params
 ALPHA = Creature( name = 'Alpha',			birthdate = "2026-05-18", birthplace = "Lozâne"	)
 
-def current_user():
+def current_user(start=False):
 	username = session.get("email")
 
 	USERS = {
@@ -137,10 +164,13 @@ def current_user():
 	if not username:
 		cprint(f"no user data for {username}!",'red')
 		return None
-	cprint(f"got user data for {username}!",'green')
+
+	if start is True:
+		cprint(f"{username} joined the game!",'green')
+
 	session['activeCreature'] = USERS[username]['creatures'][0]
 	#session['activeCreature'] = USERS[username]['creatures'][list(USERS[username]['creatures'].keys())[0]]
-	print(f"current_user() {session['activeCreature']=}")
+	print(f"current_user({username}) {session['activeCreature']=}")
 	return USERS.get(username)
 
 # obvious ChatGPT NOTE current session storage is in-memory only ; restarting the server logs everyone out ; sessions won't work across multiple workers/processes
@@ -220,8 +250,7 @@ async def login_post():
 
 		# TODO cleanup this crap
 		response.set_cookie(
-			"extra_data",
-			"hello",
+			"extra_data", "hello",	# this is one key-value pair
 			max_age=30 * 24 * 60 * 60 if remember else None
 		)
 
@@ -258,19 +287,43 @@ async def play_autogol():
 	if not is_logged_in():
 		return redirect(url_for('login_pre'))
 
-	user = current_user()
+	user = current_user(True)
 
 	return await render_template(
 		'play.html',
 		has_creatures=bool(user.get("creatures")),
 	)
 
+@app.route("/api/environment")
+async def api_environment_stats():
+	# NOTE we might prefer to use websockets for this
+	# TODO broadcast to all users
+	# TODO gather at most Hz
+	return jsonify( local_environment.stats() )
+
+@app.route("/api/bucket")
+async def api_bucket_fill():
+	user = current_user()
+
+	if not user:
+		return jsonify({"error": "not authenticated"}), 403
+	# TODO ensure transaction for user is processed!
+	# TODO log total count in a safe place (in case of crash)
+
+	data = await request.get_json()
+	try:
+		local_environment.bucket_fill( user, data['what'], data['count'] )
+	except KeyError:
+		return jsonify({"error": "invalid request"}), 401
+	
+	
+
 @app.route("/api/creatures")
 async def api_creatures():
 	user = current_user()
 
 	if not user:
-		return jsonify({"error": "not authenticated"}), 401
+		return jsonify({"error": "not authenticated"}), 403
 
 	return jsonify( user.get("creatures", []) )
 
@@ -280,7 +333,7 @@ async def api_creatures_create():
 	user = current_user()
 
 	if not user:
-		return jsonify({"error": "not authenticated"}), 401
+		return jsonify({"error": "not authenticated"}), 403
 
 	data = await request.get_json()
 
@@ -317,16 +370,28 @@ async def api_creatures_activate():
 	user = current_user()
 
 	if not user:
-		return jsonify({"error": "not authenticated"}), 401
+		return jsonify({"error": "not authenticated"}), 403
 
-	data = (await request.get_json()).get('name')	# NOTE cleanup JS probably required, because the nesting is not required
-	creature = {
-		"name": data.get("name", "").strip(),
-		"birthdate": data.get("birthdate", ""),
-		"birthplace": data.get("birthplace", ""),
-		"steps": 0,
-		"creature_proj": [],
-	}
+	data = await request.get_json()
+	try:
+		creature = {
+			"name": data.get("name", "").strip(),
+			"birthdate": data.get("birthdate", ""),
+			"birthplace": data.get("birthplace", ""),
+			"steps": 0,
+			"creature_proj": [],
+		}
+	except AttributeError as e:
+		data = data.get('name')	# NOTE JS cleanup required, because the nesting is not required (and wrong). ref:KKQ82G10
+		creature = {
+			"name": data.get("name", "").strip(),
+			"birthdate": data.get("birthdate", ""),
+			"birthplace": data.get("birthplace", ""),
+			"steps": 0,
+			"creature_proj": [],
+		}
+		print("OOPS:", e)
+
 	# TODO ensure data matches one of user's creatures? or not save them at all on the server?
 
 	return jsonify({
@@ -335,19 +400,34 @@ async def api_creatures_activate():
 	})
 
 
-from custom_exceptions import MutationImpossible
+from custom_exceptions import MutationImpossible, StasisAchieved, ForcedMutation
 
 @app.websocket('/ws')
 async def ws_play():
 	while True:
 		data = await websocket.receive()
+
 		try:
-			ALPHA.step(data)
+			try:
+				ALPHA.step(data)
+
+			except ForcedMutation as e:
+				session_token = websocket.scope['headers'][10][1].split(b'; ')[2]
+				if session_token.startswith(b'session_token='):
+					session_token = session_token[14:]
+				else:
+					cprint(f"Tampering of websocket data detected", 'red')	# TODO full logging
+					
+				cprint(f"User with {session_token=} requested and got {e.count} custom mutations!", 'magenta')	# TODO
+
 		except MutationImpossible as e:
 			await websocket.send(str(e))
 			# TODO actually kill creature (and release resources?) ref: FHR83KXZ
 		except ValueError:
 			pass # TODO exception handling can be removed once FHR83KXZ is cleared
+		except StasisAchieved as e:
+			# TODO add support for this condition in JS!
+			await websocket.send(str(e))
 		else:
 			new_string = ALPHA.active_sequence
 			await websocket.send(new_string)
