@@ -21,7 +21,7 @@
 		</div>
 	</div>
 
-	<label id="creatureNameLabel">No creatures exist</label>
+	<label id="creatureNameLabel">No creature loaded</label>
 	<div class="health"><div id="health_ok">&nbsp;</div></div><!-- TODO -->
 	<button id="nextBtn">Take step</button>
 	<button id="walkBtn">Walk</button>
@@ -36,10 +36,13 @@
 			<!--h1 class='infobox'>Creature details (TODO)</h1-->
 			<table class='infobox'>
 				<!--tr><td>Name</td><td>n/c</td></tr-->
+				<tr><td>Birthdate</td><td>n/c</td></tr>
+				<tr><td>Birthplace</td><td>n/c</td></tr>
 				<tr><td>Creature age</td><td>n/c</td></tr>
 				<tr><td>Genome length</td><td>n/c x n/c</td></tr>
 				<tr><td>Lifetime step count</td><td>n/c<td></tr>
-				<tr><td>Mutation count</td><td>n/c</td></tr>
+				<tr><td>Total mutation count</td><td>n/c</td></tr>
+				<tr><td>Forced mutation count</td><td>n/c</td></tr>
 			</table>
 		</div>
 		<div class="infobox" id='sidebar_0'>
@@ -82,7 +85,7 @@
 
 <div id="creatureListDialog" class="dialog hidden">
 	<div class="dialog-content">
-		<h2>My Creatures</h2>
+		<h2 id="creatureListTitle">My Creatures</h2>
 
 		<div id="creatureList"></div>
 

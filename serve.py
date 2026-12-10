@@ -14,6 +14,7 @@ from quart import (
 )
 
 from random import choice
+from time import monotonic
 import hashlib
 from copy import copy
 
@@ -21,6 +22,8 @@ from termcolor import cprint, colored
 from prettyprinter import pprint
 
 DEFAULT_RESOURCE_COUNT = 7
+MAX_STEPS_PER_SECOND = 4	# server-side cap ; matches the client's "Run" speed (250ms)
+STEP_BURST = 2			# steps allowed back-to-back, absorbs network jitter
 STR_LEN = 42
 CHAR_SET = 'ACGT'	# TODO per-creature charset!
 
@@ -112,7 +115,12 @@ except ImportError:
 			self.environment = local_environment
 
 		def step(self, force=None):
-			self.active_sequence = ''.join([choice(self.symbols) for _ in range(len(self.birth_sequence))])
+			# like mitosis.Sequence: a player-edited sequence raises ForcedMutation instead of stepping
+			if force is not None and force != self.active_sequence:
+				force_count = sum(a != b for a, b in zip(self.active_sequence, force)) + abs(len(force) - len(self.active_sequence))
+				if force_count:
+					raise ForcedMutation(force_count)
+			self.active_sequence =''.join([choice(self.symbols) for _ in range(len(self.birth_sequence))])
 			return self.active_sequence
 
 finally:
@@ -130,6 +138,19 @@ finally:
 			# counters start after birth (the dummy Sequence calls step() from its __init__)
 			self.steps = 0		# actual steps taken since birth
 			self.mutations = 0	# pairs changed by those steps
+			self.forced_mutations = 0	# pairs changed on the player's request
+			self._step_tokens = STEP_BURST	# rate limiting (token bucket)
+			self._step_refill = monotonic()
+
+		def allow_step(self):
+			"""rate limit, independent of what the client claims its walk/run speed is"""
+			now = monotonic()
+			self._step_tokens = min(STEP_BURST, self._step_tokens + (now - self._step_refill) * MAX_STEPS_PER_SECOND)
+			self._step_refill = now
+			if self._step_tokens < 1:
+				return False
+			self._step_tokens -= 1
+			return True
 
 		def step(self, *args, **kwargs):
 			before = getattr(self, 'active_sequence', '')	# dummy Sequence steps before it is set
@@ -158,6 +179,7 @@ finally:
 					"chromosomes": 1,	# TODO multi-chromosomal entities
 					"steps": self.steps,
 					"mutations": self.mutations,
+					"forced_mutations": self.forced_mutations,
 				}
 			except ValueError:
 				pass # TODO exception handling can be removed once FHR83KXZ is cleared
@@ -168,36 +190,43 @@ ALPHA = Creature( name = 'Alpha',			birthdate = "2026-05-18", genome_len = 42, b
 BETA = Creature( name = 'Beta',				birthdate = "2026-12-10", genome_len = 12, birthplace = "Aigle VD"	)
 GAMMA = Creature( name = 'Gamma',			birthdate = "2026-12-10", genome_len = 15, birthplace = "Zurich"	)
 DELTA = Creature( name = 'Delta',			birthdate = "2026-12-10", genome_len = 24, birthplace = "La Chaux-de-Fonds"	)
-CREATURES = {c.name: c for c in (ALPHA, BETA, GAMMA, DELTA)}	# TODO per-user lookup
+# user store ; "creatures" holds the live Creature objects (current_user() hands out their .dic)
+USERS = {
+	"bob": {
+		"username": "bob",
+		"password_hash": "...",
+		"creatures": [ALPHA, BETA, GAMMA, DELTA],
+		"user_proj": [],
+	}
+}
+
+def user_record():
+	"""raw user entry (with Creature objects) for the session's user, or None"""
+	return USERS.get(session.get("email"))
+
+def user_creature(name):
+	"""one of the session user's own creatures, by name ; None if the user doesn't own it"""
+	user = user_record()
+	if not user:
+		return None
+	return next((c for c in user['creatures'] if c.name == name), None)
 
 def current_user(start=False):
 	username = session.get("email")
+	user = user_record()
 
-	USERS = {
-		"bob": {
-			"username": "bob",
-			"password_hash": "...",
-			"creatures": [
-				ALPHA.dic,
-				BETA.dic,
-				GAMMA.dic,
-				DELTA.dic,
-			],
-			"user_proj": [],
-		}
-	}
-
-	if not username:
+	if not user:
 		cprint(f"no user data for {username}!",'red')
 		return None
 
 	if start is True:
 		cprint(f"{username} joined the game!",'green')
 
-	session['activeCreature'] = USERS[username]['creatures'][0]
-	#session['activeCreature'] = USERS[username]['creatures'][list(USERS[username]['creatures'].keys())[0]]
-	print(f"current_user({username}) {session['activeCreature']=}")
-	return USERS.get(username)
+	user = {**user, 'creatures': [c.dic for c in user['creatures']]}
+	if user['creatures']:
+		session['activeCreature'] = user['creatures'][0]
+		print(f"current_user({username}) {session['activeCreature']=}")
+	return user
 
 # obvious ChatGPT NOTE current session storage is in-memory only ; restarting the server logs everyone out ; sessions won't work across multiple workers/processes
 valid_sessions = set()
@@ -494,37 +523,43 @@ from custom_exceptions import MutationImpossible, StasisAchieved, ForcedMutation
 
 @app.websocket('/ws')
 async def ws_play():
+	# only logged-in users with a user record may connect (the websocket is refused otherwise)
+	if websocket.cookies.get("session_token") not in valid_sessions or not user_record():
+		cprint(f"websocket refused: not logged in", 'red')
+		return
+
 	connected_clients.add(websocket._get_current_object())
 
 	try:
 		while True:
 			data = await websocket.receive()
 
-			# client sends {"name": ..., "sequence": ...} ; a bare sequence string steps ALPHA (legacy)
-			creature = ALPHA
+			# client sends {"name": ..., "sequence": ...} ; only the session user's own creatures can be stepped
 			try:
 				msg = json_loads(data)
 			except ValueError:
 				msg = None
-			if isinstance(msg, dict):
-				creature = CREATURES.get(msg.get('name'))
-				data = msg.get('sequence')
-				if creature is None:
-					cprint(f"unknown creature {msg.get('name')!r}", 'red')
-					continue
+			if not isinstance(msg, dict):
+				cprint(f"malformed step request", 'red')
+				continue
+			creature = user_creature(msg.get('name'))
+			data = msg.get('sequence')
+			if creature is None:
+				cprint(f"step refused: {session.get('email')!r} does not own creature {msg.get('name')!r}", 'red')
+				await websocket.send(json_dumps({'type': 'not_owned', 'name': msg.get('name')}))
+				continue
+
+			if not creature.allow_step():
+				await websocket.send(json_dumps({'type': 'rate_limited', 'name': creature.name}))
+				continue
 
 			try:
 				try:
 					creature.step(data)
 
 				except ForcedMutation as e:
-					session_token = websocket.scope['headers'][10][1].split(b'; ')[2]
-					if session_token.startswith(b'session_token='):
-						session_token = session_token[14:]
-						# TODO check within valid_sessions!
-					else:
-						cprint(f"Tampering of websocket data detected", 'red')	# TODO full logging
-						
+					creature.forced_mutations += e.count
+					session_token = websocket.cookies.get('session_token')	# already checked against valid_sessions on connect
 					cprint(f"User with {session_token=} requested and got {e.count} custom mutations!", 'magenta')	# TODO
 
 			except MutationImpossible as e:

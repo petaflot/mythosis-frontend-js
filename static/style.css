@@ -132,6 +132,8 @@ button.active {
 	flex-direction: column;
 	gap: 10px;
 	border: 1px solid #555;
+	max-height: 90vh;
+	box-sizing: border-box;
 }
 
 .dialog-content input,
@@ -139,10 +141,56 @@ button.active {
 	width: 100%;
 }
 
+#creatureListDialog .dialog-content {
+	width: 800px;	/* room for the avatar next to the details */
+	max-width: 95vw;
+}
+
+#creatureList {
+	flex: 1 1 auto;
+	min-height: 0;	/* lets the list shrink below its content so it scrolls */
+	overflow-y: auto;
+}
+
 .creature-entry {
 	border: 1px solid #555;
 	padding: 10px;
 	margin-bottom: 10px;
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	cursor: pointer;
+}
+
+.creature-card {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	padding: .25em 0;
+}
+
+.creature-details {
+	flex: 1;
+	min-width: 0;
+}
+
+/* same column widths for every creature, whatever its values */
+.creature-details table.infobox {
+	table-layout: fixed;
+}
+
+.creature-details table.infobox td:first-child {
+	width: 45%;
+}
+
+.creature-details table.infobox td {
+	overflow-wrap: anywhere;
+}
+
+.creature-icon {
+	flex: none;
+	width: 64px;
+	height: 64px;
 }
 
 .creature-entry h3 {

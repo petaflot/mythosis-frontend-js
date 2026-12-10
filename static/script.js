@@ -19,6 +19,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const creatureListDialog = document.getElementById('creatureListDialog');
 	const creatureList = document.getElementById('creatureList');
 	const closeCreatureListBtn = document.getElementById('closeCreatureListBtn');
+	const creatureListTitle = document.getElementById('creatureListTitle');
 	const creatureDialog = document.getElementById('creatureDialog');
 	const createCreatureBtn = document.getElementById('createCreatureBtn');
 	const creatureName = document.getElementById('creatureName');
@@ -57,6 +58,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	let editableLineSpanSet = new Set();
 
+	// per-creature matrix history, kept while switching creatures: name -> {nodes, lastRes, editable}
+	const matrixBuffers = new Map();
+
 	const ws = new WebSocket(`ws://${location.host}/ws`);
 
 	ws.onopen = () => {
@@ -76,12 +80,31 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	function creatureAge(birthdate){
-		const birth = new Date(birthdate);
-		if(isNaN(birth)){
+		const [by, bm, bd] = String(birthdate).split('-').map(Number);	// YYYY-MM-DD, local time
+		if(!by || !bm || !bd){
 			return 'n/c';
 		}
-		const days = Math.floor( (Date.now() - birth.getTime()) / 86400000 );
-		return days === 1 ? '1 day' : `${days} days`;
+		const now = new Date();
+		let years = now.getFullYear() - by;
+		let months = now.getMonth() + 1 - bm;
+		let days = now.getDate() - bd;
+		if(days < 0){
+			months--;
+			days += new Date(now.getFullYear(), now.getMonth(), 0).getDate();	// length of previous month
+		}
+		if(months < 0){
+			years--;
+			months += 12;
+		}
+		if(years < 0){
+			return 'not born yet';
+		}
+		const weeks = Math.floor(days / 7);
+		days %= 7;
+		const parts = [[years, 'year'], [months, 'month'], [weeks, 'week'], [days, 'day']]
+			.filter(([n]) => n > 0)
+			.map(([n, unit]) => `${n} ${unit}${n > 1 ? 's' : ''}`);
+		return parts.length ? parts.join(', ') : 'born today';
 	}
 
 	function creatureInfoTable(creature){
@@ -92,12 +115,57 @@ document.addEventListener("DOMContentLoaded", async () => {
 				"<tr><td>Creature age</td><td>"+creatureAge(creature.birthdate)+"</td></tr>"+
 				"<tr><td>Genome length</td><td>"+escapeHtml(creature.chromosomes ?? 1)+" x "+escapeHtml(len)+"</td></tr>"+
 				"<tr><td>Lifetime step count</td><td>"+escapeHtml(creature.steps ?? 'n/c')+"</td></tr>"+
-				"<tr><td>Mutation count</td><td>"+escapeHtml(creature.mutations ?? 'n/c')+"</td></tr>"+
+				"<tr><td>Total mutation count</td><td>"+escapeHtml(creature.mutations ?? 'n/c')+"</td></tr>"+
+				"<tr><td>Forced mutation count</td><td>"+escapeHtml(creature.forced_mutations ?? 'n/c')+"</td></tr>"+
 			"</table>";
 	}
 
+	/*
+	 * identicon: 7x7 horizontally mirrored grid, seeded by the creature's birth parameters ;
+	 * one hue per avatar, saturation and lightness drawn per pixel
+	 */
+	function seededRandom(str){
+		let h = 1779033703 ^ str.length;
+		for(let i = 0; i < str.length; i++){
+			h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+			h = (h << 13) | (h >>> 19);
+		}
+		return () => {	// mulberry32
+			h = (h + 0x6D2B79F5) | 0;
+			let t = Math.imul(h ^ (h >>> 15), 1 | h);
+			t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		};
+	}
+
+	function creatureIcon(creature){
+		const rand = seededRandom(
+			[creature.name, creature.birthdate, creature.birthplace, creature.birth_sequence].join('|')
+		);
+		const size = 7;
+		const half = Math.ceil(size / 2);	// columns drawn, the rest is mirrored
+		const hue = Math.floor(rand()*360);
+		let cells = '';
+		for(let y = 0; y < size; y++){
+			for(let x = 0; x < half; x++){
+				if(rand() < 0.5){
+					continue;
+				}
+				// mirrored pixels share their colour so the avatar stays symmetric
+				const fill = `hsl(${hue}, ${35 + Math.floor(rand()*45)}%, ${35 + Math.floor(rand()*35)}%)`;
+				cells += `<rect x="${x + 0.5}" y="${y + 0.5}" width="1" height="1" fill="${fill}"/>`;
+				if(x < size - 1 - x){
+					cells += `<rect x="${size - 1 - x + 0.5}" y="${y + 0.5}" width="1" height="1" fill="${fill}"/>`;
+				}
+			}
+		}
+		return `<svg class="creature-icon" viewBox="0 0 ${size + 1} ${size + 1}" shape-rendering="crispEdges">`+
+			`<rect width="${size + 1}" height="${size + 1}" fill="#f0f0f0"/>${cells}</svg>`;
+	}
+
 	function renderCreatureInfo(){
-		creatureViewBox.innerHTML = activeCreature ? creatureInfoTable(activeCreature) : '';
+		creatureViewBox.innerHTML = activeCreature ?
+			`<div class="creature-card">${creatureIcon(activeCreature)}<div class="creature-details">${creatureInfoTable(activeCreature)}</div></div>` : '';
 	}
 
 	setInterval(renderCreatureInfo, 60000);	// keeps the age current between steps
@@ -118,6 +186,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 				addNewLine(data.current_sequence);
 				renderCreatureInfo();
 			}
+			return;
+		}
+
+		if(data.type === 'rate_limited'){
+			console.debug("step refused by server (rate limit):", data.name);
+			return;
+		}
+
+		if(data.type === 'not_owned'){
+			console.warn("step refused by server (not your creature):", data.name);
 			return;
 		}
 
@@ -512,6 +590,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		const creatures = await resp.json();
 
 		creatureList.innerHTML = '';
+		creatureListTitle.textContent = `My Creatures (${creatures.length})`;
 
 		if(creatures.length === 0){
 			creatureList.innerHTML = '<p>No creatures yet.</p>';
@@ -519,7 +598,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 			creatures.forEach(creature => {
 				const div =	document.createElement('div');
 				div.className = 'creature-entry';
-				div.innerHTML = `<h3>${escapeHtml(creature.name)}</h3>` + creatureInfoTable(creature);
+				div.innerHTML = creatureIcon(creature) +
+					`<div class="creature-details"><h3>${escapeHtml(creature.name)}</h3>` +
+					creatureInfoTable(creature) + `</div>`;
 
 				div.onclick = () => {
 					loadCreature(creature);
@@ -541,11 +622,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	async function loadCreature(creature){
-		activeCreature = creature;
 		if ( creature === null ) {
 			console.log("TODO this should not happen (all user's creatures are dead?)");
 			return;
 		}
+
+		// keep the outgoing creature's matrix history
+		if(activeCreature){
+			matrixBuffers.set(activeCreature.name, {
+				nodes: Array.from(matrixDiv.children),
+				lastRes: lastRes,
+				editable: currentEditableLine,
+			});
+		}
+		activeCreature = creature;
 
 		// letting server know the creature name
 		const resp = await fetch(
@@ -561,11 +651,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		creatureNameLabel.textContent = creature.name;
 		renderCreatureInfo();
-		matrixDiv.innerHTML = '';
+		matrixDiv.replaceChildren();
 
-		lastRes = creature.birth_sequence;
-		addNewLine( creature.current_sequence );
-		currentEditableLine = 0;
+		const buffer = matrixBuffers.get(creature.name);
+		if(buffer && buffer.nodes.length){
+			matrixDiv.append(...buffer.nodes);
+			lastRes = buffer.lastRes;
+			setEditableRow(buffer.editable ?? 0);
+
+			// server moved on since we left (e.g. a step reply arrived after switching): catch up, unless the top line has user edits
+			const top = buffer.nodes[0];
+			if(creature.current_sequence && top.dataset.sequence !== creature.current_sequence && !top.querySelector('.edited')){
+				addNewLine( creature.current_sequence );
+			}
+		} else {
+			lastRes = creature.birth_sequence;
+			addNewLine( creature.current_sequence );
+			currentEditableLine = 0;
+		}
 
 		console.log("Loaded creature:", creature.name);
 	}
