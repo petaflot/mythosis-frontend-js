@@ -29,7 +29,7 @@ CHAR_SET = 'ACGT'	# TODO per-creature charset!
 
 app = Quart(__name__)
 from os import environ
-app.secret_key = environ.get("MITOSIS_GAME_SECRET_KEY", ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]))
+app.secret_key = environ.get("MYTHOSIS_GAME_SECRET_KEY", ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]))
 
 try:
 	from mitosis import resources_list
