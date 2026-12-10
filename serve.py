@@ -111,7 +111,8 @@ except ImportError:
 		def __init__(self, birth_sequence, sleep_sequence=None, symbols=CHAR_SET, environment=local_environment):
 			self.birth_sequence = birth_sequence
 			self.symbols = symbols
-			self.active_sequence = self.step() if sleep_sequence is None else sleep_sequence
+			# like mitosis.Sequence: start from the sleep sequence if given, else from the birth sequence
+			self.active_sequence = birth_sequence if sleep_sequence is None else sleep_sequence
 			self.environment = local_environment
 
 		def step(self, force=None):
@@ -124,23 +125,58 @@ except ImportError:
 			return self.active_sequence
 
 finally:
+	def relative_mutations(birth_sequence, current_sequence):
+		"""pairs that differ between birth and the last effective step (at most the genome length)"""
+		return sum(a != b for a, b in zip(birth_sequence, current_sequence)) + abs(len(current_sequence) - len(birth_sequence))
+
+	def creature_dic(id, name, birthdate, birthplace, birth_sequence, current_sequence, steps, mutations, forced_mutations, **extra):
+		"""creature as sent to the browser ; extra keys (e.g. owner) are passed through"""
+		return {
+			"id": id,
+			"name": name,
+			"birthdate": birthdate,
+			"birthplace": birthplace,
+			"birth_sequence": birth_sequence,
+			"current_sequence": current_sequence,
+			"creature_proj": [],
+			"chromosomes": 1,	# TODO multi-chromosomal entities
+			"genome_len": len(current_sequence),
+			"steps": steps,
+			"mutations": mutations,
+			"relative_mutations": relative_mutations(birth_sequence, current_sequence),
+			"forced_mutations": forced_mutations,
+			**extra,
+		}
+
 	class Creature(Sequence):
-		def __init__(self, name, birthdate, birthplace, genome_len=STR_LEN, symbols=CHAR_SET, environment=local_environment):
+		def __init__(self, name, birthdate, birthplace, birth_sequence, current_sequence=None,
+				steps=0, mutations=0, forced_mutations=0, creature_id=None, symbols=CHAR_SET, environment=local_environment):
+			self.id = creature_id
 			self.name = name
 			self.birthdate = birthdate
 			self.birthplace = birthplace
 			#self.symbols = symbols
 
 			super().__init__(
-					birth_sequence = ''.join([choice(symbols) for _ in range(genome_len)]),
+					birth_sequence = birth_sequence,
+					# resume from the last effective step (None: start from the birth sequence)
+					sleep_sequence = current_sequence if current_sequence and current_sequence != birth_sequence else None,
 					symbols=symbols, environment=local_environment,
 				)
-			# counters start after birth (the dummy Sequence calls step() from its __init__)
-			self.steps = 0		# actual steps taken since birth
-			self.mutations = 0	# pairs changed by those steps
-			self.forced_mutations = 0	# pairs changed on the player's request
+			self.steps = steps			# actual steps taken since birth
+			self.mutations = mutations	# total pairs changed by those steps
+			self.forced_mutations = forced_mutations	# pairs changed on the player's request
 			self._step_tokens = STEP_BURST	# rate limiting (token bucket)
 			self._step_refill = monotonic()
+
+		@classmethod
+		def from_row(cls, row):
+			return cls(
+				name=row['name'], birthdate=row['birthdate'], birthplace=row['birthplace'],
+				birth_sequence=row['birth_sequence'], current_sequence=row['current_sequence'],
+				steps=row['steps'], mutations=row['mutations'], forced_mutations=row['forced_mutations'],
+				creature_id=row['id'],
+			)
 
 		def allow_step(self):
 			"""rate limit, independent of what the client claims its walk/run speed is"""
@@ -153,12 +189,17 @@ finally:
 			return True
 
 		def step(self, *args, **kwargs):
-			before = getattr(self, 'active_sequence', '')	# dummy Sequence steps before it is set
+			before = getattr(self, 'active_sequence', '')
 			res = super().step(*args, **kwargs)	# raises (and is not counted) when no step took place
 			after = self.active_sequence
 			self.steps = getattr(self, 'steps', 0) + 1
 			self.mutations = getattr(self, 'mutations', 0) + sum(a != b for a, b in zip(before, after)) + abs(len(after) - len(before))
 			return res
+
+		def save(self):
+			"""persist last effective step sequence and counters"""
+			if self.id is not None:
+				db.save_creature_state(self.id, self.active_sequence, self.steps, self.mutations, self.forced_mutations)
 
 		def __str__(self):
 			return self.name
@@ -169,89 +210,82 @@ finally:
 		@property
 		def dic(self):
 			try:
-				return {
-					"name": self.name,
-					"birthdate": self.birthdate,
-					"birthplace": self.birthplace,
-					"birth_sequence": self.birth_sequence,
-					"current_sequence": self.active_sequence,
-					"creature_proj": [],
-					"chromosomes": 1,	# TODO multi-chromosomal entities
-					"steps": self.steps,
-					"mutations": self.mutations,
-					"forced_mutations": self.forced_mutations,
-				}
+				return creature_dic(
+					id=self.id, name=self.name, birthdate=self.birthdate, birthplace=self.birthplace,
+					birth_sequence=self.birth_sequence, current_sequence=self.active_sequence,
+					steps=self.steps, mutations=self.mutations, forced_mutations=self.forced_mutations,
+				)
 			except ValueError:
 				pass # TODO exception handling can be removed once FHR83KXZ is cleared
 
 
-# TODO it should not be possible for two creatures to have both the same name and birth params
-ALPHA = Creature( name = 'Alpha',			birthdate = "2026-05-18", genome_len = 42, birthplace = "Lozâne"	)
-BETA = Creature( name = 'Beta',				birthdate = "2026-12-10", genome_len = 12, birthplace = "Aigle VD"	)
-GAMMA = Creature( name = 'Gamma',			birthdate = "2026-12-10", genome_len = 15, birthplace = "Zurich"	)
-DELTA = Creature( name = 'Delta',			birthdate = "2026-12-10", genome_len = 24, birthplace = "La Chaux-de-Fonds"	)
-# user store ; "creatures" holds the live Creature objects (current_user() hands out their .dic)
-USERS = {
-	"bob": {
-		"username": "bob",
-		"password_hash": "...",
-		"creatures": [ALPHA, BETA, GAMMA, DELTA],
-		"user_proj": [],
-	}
-}
+"""
+	ACCOUNTS AND CREATURES
+"""
+import db
+from sqlite3 import IntegrityError
+from datetime import date
 
-def user_record():
-	"""raw user entry (with Creature objects) for the session's user, or None"""
-	return USERS.get(session.get("email"))
+SESSION_COOKIE = "session_token"
+MAX_NAME_LEN = 40
+MAX_PLACE_LEN = 80
+GENOME_LEN_MIN = 4		# TODO check against the engine's actual limits
+GENOME_LEN_MAX = 64
+MAX_CREATURES_LIMIT = 100	# upper bound the admin can grant
 
-def user_creature(name):
-	"""one of the session user's own creatures, by name ; None if the user doesn't own it"""
-	user = user_record()
-	if not user:
-		return None
-	return next((c for c in user['creatures'] if c.name == name), None)
+# live Creature objects, loaded from the DB on first use: creature id -> Creature
+live_creatures = {}
+
+def live_creature(row):
+	creature = live_creatures.get(row['id'])
+	if creature is None:
+		creature = live_creatures[row['id']] = Creature.from_row(row)
+	return creature
+
+def user_creatures(user_id):
+	return [live_creature(row) for row in db.list_creatures(user_id)]
+
+def user_creature(user_id, name):
+	"""one of the user's own creatures, by name ; None if the user doesn't own it"""
+	row = db.get_creature(user_id, name)
+	return live_creature(row) if row else None
+
+def current_account(cookies=None):
+	"""user row for the request's (or websocket's) session cookie, or None"""
+	if cookies is None:
+		cookies = request.cookies
+	return db.session_user(cookies.get(SESSION_COOKIE))
 
 def current_user(start=False):
-	username = session.get("email")
-	user = user_record()
+	"""session user as a dict (creatures as .dic), or None"""
+	account = current_account()
 
-	if not user:
-		cprint(f"no user data for {username}!",'red')
+	if not account:
 		return None
 
 	if start is True:
-		cprint(f"{username} joined the game!",'green')
+		cprint(f"{account['username']} joined the game!",'green')
 
-	user = {**user, 'creatures': [c.dic for c in user['creatures']]}
-	if user['creatures']:
-		session['activeCreature'] = user['creatures'][0]
-		print(f"current_user({username}) {session['activeCreature']=}")
-	return user
+	return {**dict(account), 'creatures': [c.dic for c in user_creatures(account['id'])]}
 
-# obvious ChatGPT NOTE current session storage is in-memory only ; restarting the server logs everyone out ; sessions won't work across multiple workers/processes
-valid_sessions = set()
+def is_logged_in():
+	return current_account() is not None
+
+@app.context_processor
+async def inject_account():
+	"""every template gets the logged-in account (or None) for the common header"""
+	try:
+		return {'account': current_account()}
+	except RuntimeError:	# no request context
+		return {'account': None}
+
 # for broadcast messages
 connected_clients = set()
 
-
 try:
-	from meta_login import login_validator
+	from meta_login import login_validator	# external credential check ; the account must still exist in the DB
 except ImportError:
-	def login_validator(login, password):
-		from uuid import uuid4
-		return uuid4()
-
-		if login == 'bob' and password == 'sponge':
-			print(f"login successful for {login=}")
-			return uuid4()
-		else:
-			print(f"login failed with {login=} {password=}")
-			return None
-
-
-def is_logged_in():
-	session_token = request.cookies.get("session_token")
-	return session_token in valid_sessions
+	login_validator = None
 
 
 """
@@ -270,7 +304,7 @@ async def broadcast():
 				await client.send(message)
 			except Exception as e:
 				print(f"Failed to send message to a client: {e}")
-				deat.add(client)
+				dead.add(client)
 
 		connected_clients.difference_update(dead)
 
@@ -291,21 +325,19 @@ async def shutdown():
     except CancelledError:
         pass
 
+
 """
 	TEMPLATE ROUTES
 """
+from quart import flash, abort
+
 @app.route('/')
 async def index():
-	if is_logged_in():
-		return redirect(url_for('play_autogol'))
-
 	return await render_template('index.html')
 
 
 @app.route('/login', methods=['GET'])
 async def login_pre():
-	print("login_pre()")
-
 	if is_logged_in():
 		return redirect(url_for('play_autogol'))
 
@@ -314,81 +346,59 @@ async def login_pre():
 
 @app.route('/login', methods=['POST'])
 async def login_post():
-	print("login_post()")
-
 	form = await request.form
 
-	email = form.get('email')
-	password = form.get('password')
+	username = (form.get('username') or '').strip()
+	password = form.get('password') or ''
 	remember = form.get('remember') == 'on'
 
-	session_uuid = login_validator(email, password)
+	if login_validator is not None:
+		user = db.get_user_by_name(username) if login_validator(username, password) else None
+	else:
+		user = db.authenticate(username, password)
 
-	if session_uuid:
-		session["email"] = email
-		# Create session token
-		session_token = hashlib.sha256(
-			str(session_uuid).encode()
-		).hexdigest()
-		
-		# Save valid session
-		valid_sessions.add(session_token)
+	if not user:
+		cprint(f"login failed for {username=}", 'red')
+		return await render_template('login.html', error="Invalid username or password", username=username), 401
 
-		response = await make_response(
-			jsonify({"success": True})
-		)
-
-		response.set_cookie(
-			"session_token",
-			session_token,
-			httponly=True,
-			max_age=30 * 24 * 60 * 60 if remember else None
-		)
-
-		# TODO cleanup this crap
-		response.set_cookie(
-			"extra_data", "hello",	# this is one key-value pair
-			max_age=30 * 24 * 60 * 60 if remember else None
-		)
-
-		return response
-
-	return jsonify({
-		"success": False,
-		"error": "Invalid email or password"
-	}), 401
+	# plain form POST + redirect (not fetch), so that browsers' password managers offer to save the login
+	token = db.create_session(user['id'], remember)
+	response = redirect(url_for('play_autogol'), 303)
+	response.set_cookie(
+		SESSION_COOKIE,
+		token,
+		httponly=True,
+		samesite='Lax',	# not sent with cross-site POSTs (CSRF)
+		max_age=int(db.SESSION_TTL_REMEMBER.total_seconds()) if remember else None
+	)
+	return response
 
 
 @app.route('/logout')
 async def logout():
-	session_token = request.cookies.get("session_token")
+	db.delete_session(request.cookies.get(SESSION_COOKIE))
 
-	if session_token in valid_sessions:
-		valid_sessions.remove(session_token)
-
-	# TODO render template instead of make_response (or wait a second or two and get make_response redirect to home)
-	# response = await render_template('logout.html')
-
-	response = await make_response("""<p>You have been logged out ; cookies have been deleted</p>
-
-<a href="/">Home</a> <a href="/play">Play</a>""")
-
-	response.delete_cookie("session_token")
-	response.delete_cookie("extra_data")
-
+	response = await make_response(await render_template('logout.html', account=None))
+	response.delete_cookie(SESSION_COOKIE)
+	response.delete_cookie("extra_data")	# legacy cookie
 	return response
 
 
 @app.route('/play')
 async def play_autogol():
-	if not is_logged_in():
-		return redirect(url_for('login_pre'))
-
 	user = current_user(True)
+	if not user:
+		return redirect(url_for('login_pre'))
 
 	return await render_template(
 		'play.html',
-		has_creatures=bool(user.get("creatures")),
+		has_creatures=bool(user['creatures']),
+		max_creatures=user['max_creatures'],
+		genome_len_min=GENOME_LEN_MIN,
+		genome_len_max=GENOME_LEN_MAX,
+		default_genome_len=min(max(STR_LEN, GENOME_LEN_MIN), GENOME_LEN_MAX),
+		max_name_len=MAX_NAME_LEN,
+		max_place_len=MAX_PLACE_LEN,
 	)
 
 
@@ -410,6 +420,68 @@ async def feature_bounty():
 @app.route('/TODO')
 async def info_wip():
 	return await render_template('WIP.html')
+
+
+"""
+	ADMIN
+"""
+def require_admin():
+	account = current_account()
+	if not account:
+		return redirect(url_for('login_pre'))
+	if not account['is_admin']:
+		abort(403)
+	return None
+
+
+@app.route('/admin', methods=['GET'])
+async def admin_page():
+	if (denied := require_admin()) is not None:
+		return denied
+
+	return await render_template(
+		'admin.html',
+		users=db.list_users(),
+		creatures=[creature_dic(**dict(row)) for row in db.list_all_creatures()],
+		max_creatures_limit=MAX_CREATURES_LIMIT,
+		genome_len_min=GENOME_LEN_MIN,
+		genome_len_max=GENOME_LEN_MAX,
+		default_genome_len=min(max(STR_LEN, GENOME_LEN_MIN), GENOME_LEN_MAX),
+		max_name_len=MAX_NAME_LEN,
+		max_place_len=MAX_PLACE_LEN,
+	)
+
+
+@app.route('/admin/users', methods=['POST'])
+async def admin_create_user():
+	if (denied := require_admin()) is not None:
+		return denied
+
+	form = await request.form
+	username = (form.get('username') or '').strip()
+	password = form.get('password') or ''
+	is_admin = form.get('is_admin') == 'on'
+	try:
+		max_creatures = int(form.get('max_creatures', ''))
+	except ValueError:
+		max_creatures = -1
+
+	if not 1 <= len(username) <= 64:
+		await flash("Username must be 1 to 64 characters long.", 'error')
+	elif len(password) < 8:
+		await flash("Password must be at least 8 characters long.", 'error')
+	elif not 0 <= max_creatures <= MAX_CREATURES_LIMIT:
+		await flash(f"Creature limit must be between 0 and {MAX_CREATURES_LIMIT}.", 'error')
+	else:
+		try:
+			db.create_user(username, password, max_creatures, is_admin)
+		except IntegrityError:
+			await flash(f"Username {username!r} is already taken.", 'error')
+		else:
+			cprint(f"account {username!r} created by {current_account()['username']!r}", 'green')
+			await flash(f"Account {username!r} created.", 'ok')
+
+	return redirect(url_for('admin_page'))
 
 
 """
@@ -448,40 +520,88 @@ async def api_creatures():
 
 @app.route("/api/creatures/create", methods=["POST"])
 async def api_creatures_create():
-	user = current_user()
+	account = current_account()
 
-	if not user:
+	if not account:
 		return jsonify({"error": "not authenticated"}), 403
 
-	data = await request.get_json()
+	return await create_creature_from_request(account, account['max_creatures'])
 
-	raise NotImplementedError
-	creature = {
-		"name": data.get("name", "").strip(),
-		"birthdate": data.get("birthdate", ""),
-		"birthplace": data.get("birthplace", ""),
-		"steps": 0,
-		"creature_proj": [],
-	}
 
-	if not creature["name"]:
+async def create_creature_from_request(owner, max_creatures, created_by=None):
+	"""
+		validate the JSON body and create a creature for owner (a user row) ;
+		max_creatures=None ignores the owner's quota (admins)
+	"""
+	data = await request.get_json(silent=True)
+	if not isinstance(data, dict):
+		return jsonify({"error": "invalid request"}), 400
+
+	name = str(data.get("name") or "").strip()
+	birthdate = date.today().isoformat()	# born on creation day (server date) ; not up to the client
+	birthplace = str(data.get("birthplace") or "").strip()
+	try:
+		genome_len = int(data.get("genome_len"))
+	except (TypeError, ValueError):
+		genome_len = None
+
+	if not 1 <= len(name) <= MAX_NAME_LEN:
 		# TODO random name?.. same for birthdate, birthplace... definitely random for the guest mode!
-		return jsonify({"error": "missing name"}), 400
+		return jsonify({"error": f"name must be 1 to {MAX_NAME_LEN} characters long"}), 400
+	if not 1 <= len(birthplace) <= MAX_PLACE_LEN:
+		return jsonify({"error": f"birthplace must be 1 to {MAX_PLACE_LEN} characters long"}), 400
+	if genome_len is None or not GENOME_LEN_MIN <= genome_len <= GENOME_LEN_MAX:
+		return jsonify({"error": f"genome length must be between {GENOME_LEN_MIN} and {GENOME_LEN_MAX}"}), 400
 
-	#creature["birth_sequence"] = ''.join([choice(CHAR_SET) for _ in range(STR_LEN)])
-	creature["birth_sequence"] = STR_LEN*CHAR_SET[0]
-	creature["current_sequence"] = copy(creature["birth_sequence"])
+	birth_sequence = ''.join([choice(CHAR_SET) for _ in range(genome_len)])
+	try:
+		row = db.create_creature(owner['id'], max_creatures, name, birthdate, birthplace, birth_sequence)
+	except IntegrityError:
+		return jsonify({"error": f"{owner['username']!r} already has a creature named {name!r}"}), 409
+	if row is None:
+		return jsonify({"error": f"creature limit reached ({max_creatures})"}), 403
 
-	user.setdefault("creatures", []).append(creature)
-
-	#print(user["creatures"])
-
-	# save users here
-
+	by = f" by {created_by['username']!r}" if created_by else ''
+	cprint(f"creature {name!r} ({genome_len} pairs) created for {owner['username']!r}{by}", 'green')
 	return jsonify({
 		"status": "ok",
-		"creature": creature,
+		"creature": live_creature(row).dic,
 	})
+
+
+def admin_account():
+	"""the session's account if it is an admin, else None"""
+	account = current_account()
+	return account if account and account['is_admin'] else None
+
+
+@app.route("/api/admin/users/<int:user_id>/creatures", methods=["GET"])
+async def api_admin_user_creatures(user_id):
+	"""read-only view of an account's creatures (does not load them into the game)"""
+	if not admin_account():
+		return jsonify({"error": "forbidden"}), 403
+	user = db.get_user(user_id)
+	if not user:
+		return jsonify({"error": "no such account"}), 404
+
+	return jsonify({
+		"username": user['username'],
+		"max_creatures": user['max_creatures'],
+		"creatures": [creature_dic(**dict(row)) for row in db.list_creatures(user_id)],
+	})
+
+
+@app.route("/api/admin/users/<int:user_id>/creatures", methods=["POST"])
+async def api_admin_create_creature(user_id):
+	"""create a creature for an account, regardless of its quota"""
+	admin = admin_account()
+	if not admin:
+		return jsonify({"error": "forbidden"}), 403
+	user = db.get_user(user_id)
+	if not user:
+		return jsonify({"error": "no such account"}), 404
+
+	return await create_creature_from_request(user, None, created_by=admin)
 
 
 @app.route("/api/creatures/activate", methods=["POST"])
@@ -523,8 +643,8 @@ from custom_exceptions import MutationImpossible, StasisAchieved, ForcedMutation
 
 @app.websocket('/ws')
 async def ws_play():
-	# only logged-in users with a user record may connect (the websocket is refused otherwise)
-	if websocket.cookies.get("session_token") not in valid_sessions or not user_record():
+	# only logged-in users may connect (the websocket is refused otherwise)
+	if not current_account(websocket.cookies):
 		cprint(f"websocket refused: not logged in", 'red')
 		return
 
@@ -534,6 +654,12 @@ async def ws_play():
 		while True:
 			data = await websocket.receive()
 
+			# the session is checked on every message, so logging out elsewhere stops this connection's steps
+			account = current_account(websocket.cookies)
+			if not account:
+				await websocket.send(json_dumps({'type': 'not_authenticated'}))
+				continue
+
 			# client sends {"name": ..., "sequence": ...} ; only the session user's own creatures can be stepped
 			try:
 				msg = json_loads(data)
@@ -542,10 +668,10 @@ async def ws_play():
 			if not isinstance(msg, dict):
 				cprint(f"malformed step request", 'red')
 				continue
-			creature = user_creature(msg.get('name'))
+			creature = user_creature(account['id'], msg.get('name'))
 			data = msg.get('sequence')
 			if creature is None:
-				cprint(f"step refused: {session.get('email')!r} does not own creature {msg.get('name')!r}", 'red')
+				cprint(f"step refused: {account['username']!r} does not own creature {msg.get('name')!r}", 'red')
 				await websocket.send(json_dumps({'type': 'not_owned', 'name': msg.get('name')}))
 				continue
 
@@ -559,8 +685,7 @@ async def ws_play():
 
 				except ForcedMutation as e:
 					creature.forced_mutations += e.count
-					session_token = websocket.cookies.get('session_token')	# already checked against valid_sessions on connect
-					cprint(f"User with {session_token=} requested and got {e.count} custom mutations!", 'magenta')	# TODO
+					cprint(f"User {account['username']!r} requested and got {e.count} custom mutations!", 'magenta')	# TODO
 
 			except MutationImpossible as e:
 				await websocket.send(e.human_readable())
@@ -571,13 +696,35 @@ async def ws_play():
 				# TODO add support for this condition in JS!
 				await websocket.send(e.human_readable())
 			else:
+				creature.save()
 				await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
 
 	except Exception as e:
 		print(f"Connection closed: {e}")
 	finally:
-		connected_clients.remove(websocket._get_current_object())
+		connected_clients.discard(websocket._get_current_object())
+
+
+def cli_create_admin(username):
+	"""python serve.py create-admin USERNAME : bootstrap an admin account (password asked on the terminal)"""
+	from getpass import getpass
+	password = getpass(f"Password for {username}: ")
+	if len(password) < 8 or password != getpass("Repeat password: "):
+		raise SystemExit("passwords differ or are shorter than 8 characters")
+	try:
+		db.create_user(username, password, max_creatures=MAX_CREATURES_LIMIT, is_admin=True)
+	except IntegrityError:
+		raise SystemExit(f"username {username!r} is already taken")
+	print(f"admin account {username!r} created in {db.DB_PATH}")
 
 
 if __name__ == '__main__':
-	app.run(host='0.0.0.0', port=5000)
+	from sys import argv
+	if len(argv) == 3 and argv[1] == 'create-admin':
+		cli_create_admin(argv[2])
+	elif len(argv) == 1:
+		if not db.admin_exists():
+			cprint(f"Info: no admin account yet ; create one with: python {argv[0]} create-admin USERNAME", 'yellow')
+		app.run(host='0.0.0.0', port=5000)
+	else:
+		raise SystemExit(f"usage: {argv[0]} [create-admin USERNAME]")

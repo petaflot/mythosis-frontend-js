@@ -33,3 +33,35 @@ table.infobox {
 	width: 100%;
 }
 
+
+/* title bar: click to collapse the box (see script.js) */
+div.infobox-title {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	cursor: pointer;
+	user-select: none;
+}
+
+div.infobox-title h1.infobox {
+	float: none;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+div.infobox-title h1.infobox::before {
+	content: '▾ ';
+}
+
+div.infobox.collapsed div.infobox-title h1.infobox::before {
+	content: '▸ ';
+}
+
+div.infobox.collapsed div.infobox-body {
+	display: none;
+}
+
+div.infobox.collapsed {
+	height: auto !important;	/* overrides the inline heights of the TODO boxes */
+}

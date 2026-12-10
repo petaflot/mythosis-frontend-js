@@ -1,89 +1,26 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Login - Mythosis</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
-<h1>Login</h1>
+{% extends "base.html" %}
+{% block title %}Login{% endblock %}
 
-<form id="loginForm">
-    <label>Email: <input type="text" name="email" id="email" required></label>
-    <!--label>Email: <input type="email" name="email" id="email" required></label-->
-    <span id="email-error" style="color:red"></span>
-    <br>
-    <label>Password: <input type="password" name="password" id="password" required></label>
-    <br>
-    <label>Remember Me <input type="checkbox" name="remember" id="remember" disabled></label>
-    <span>(store login data and user data in a cookie)</span>
-    <br>
-    <button type="submit" id="submitBtn">Login</button>
-</form>
+{% block content %}
+<div class="card">
+	<h2>Login</h2>
 
-<p id="error-msg" style="color:red;"></p>
+	<!-- a regular form submission (no fetch) so that the browser's password manager offers to save the login -->
+	<form method="post" action="/login" class="form">
+		<label for="username">Username</label>
+		<input type="text" name="username" id="username" autocomplete="username" value="{{ username or '' }}" required {% if not username %}autofocus{% endif %}>
 
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-    const form = document.getElementById('loginForm');
-    const emailInput = document.getElementById('email');
-    const emailError = document.getElementById('email-error');
-    const passwordInput = document.getElementById('password');
-    const rememberCheckbox = document.getElementById('remember');
-    const submitBtn = document.getElementById('submitBtn');
-    const errorMsg = document.getElementById('error-msg');
+		<label for="password">Password</label>
+		<input type="password" name="password" id="password" autocomplete="current-password" required {% if username %}autofocus{% endif %}>
 
-    // Validate email on focusout (user leaves the email field)
-    emailInput.addEventListener('focusout', () => {
-        if (!emailInput.checkValidity()) {
-            emailError.textContent = "Please enter a valid email address.";
-            // Disable other fields
-            rememberCheckbox.disabled = true;
-            //submitBtn.disabled = true;
-        } else {
-            emailError.textContent = "";
-            // Enable other fields
-            rememberCheckbox.disabled = false;
-            //submitBtn.disabled = false;
-        }
-    });
+		<label class="checkbox">
+			<input type="checkbox" name="remember" id="remember">
+			Remember me for 30 days
+		</label>
+		<button type="submit" id="submitBtn">Login</button>
+		{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+	</form>
 
-    form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-
-        // Extra safety: check email validity before sending
-        if (!emailInput.checkValidity()) {
-            emailError.textContent = "Please enter a valid email address.";
-            emailInput.focus();
-            return;
-        }
-
-        const formData = new FormData(form);
-
-        try {
-            const res = await fetch("/login", {
-                method: "POST",
-                body: formData
-            });
-
-            console.log("Fetch status:", res.status);
-            const data = await res.json();
-            console.log("Response JSON:", data);
-
-            if (data.success) {
-                console.log("Login successful, redirecting to /play");
-                window.location.href = "/play";
-            } else {
-                console.warn("Login failed:", data.error);
-                errorMsg.textContent = data.error;
-            }
-        } catch (err) {
-            console.error("Network error:", err);
-            errorMsg.textContent = "Network or server error";
-        }
-    });
-});
-</script>
-</body>
-</html>
+	<p class="hint">Accounts are created by an administrator.</p>
+</div>
+{% endblock %}

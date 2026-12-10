@@ -1,21 +1,15 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mythosis</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Mythosis - Logged out{% endblock %}
 
-<div id="header">
-	<h1>Mythosis</h1>
+{% block content %}
+<div class="card">
+	<h2>You have been logged out</h2>
+
+	<p>Your session has ended and its cookie has been deleted. Your creatures are saved and will be waiting for you at your next login.</p>
+
+	<p class="actions">
+		<a class="button" href="/login">Login again</a>
+		<a class="button" href="/">Home</a>
+	</p>
 </div>
-
-<p>You have been logged out ; cookies have been deleted</p>
-
-<a href="/">Home</a> <a href="/play">Play</a>
-
-</body>
-</html>
-
+{% endblock %}

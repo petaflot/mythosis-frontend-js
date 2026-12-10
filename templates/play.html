@@ -1,63 +1,54 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mythosis</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% extends "base.html" %}
+{% block title %}Mythosis{% endblock %}
+{% block body_class %}play{% endblock %}
+
+{% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='matrix.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='infobox.css') }}">
-</head>
-<body>
+{% endblock %}
 
-<div id="header">
-	<div class="menu" id="menu">
-		<button id="menuBtn">Mythosis</button>
+{% block menu_items %}
+			<a href="/play#creatures" id="myCreaturesBtn">My Creatures</a>
+{% endblock %}
 
-		<div id="menuDropdown" class="menu-dropdown">
-			<button id="myCreaturesBtn">My Creatures</button>
-			<a href="/user_edit">Edit Profile</a>
-			<a href="/logout">Logout</a>
-		</div>
-	</div>
-
+{% block header %}
 	<label id="creatureNameLabel">No creature loaded</label>
 	<div class="health"><div id="health_ok">&nbsp;</div></div><!-- TODO -->
 	<button id="nextBtn">Take step</button>
 	<button id="walkBtn">Walk</button>
 	<button id="runBtn">Run</button>
-</div>
+{% endblock %}
 
+{% block body %}
 <div id="main">
 	<div id="matrix"></div>
 
 	<div id="sidebar">
-		<div class="infobox" id='sidebar_1'>
-			<!--h1 class='infobox'>Creature details (TODO)</h1-->
-			<table class='infobox'>
-				<!--tr><td>Name</td><td>n/c</td></tr-->
-				<tr><td>Birthdate</td><td>n/c</td></tr>
-				<tr><td>Birthplace</td><td>n/c</td></tr>
-				<tr><td>Creature age</td><td>n/c</td></tr>
-				<tr><td>Genome length</td><td>n/c x n/c</td></tr>
-				<tr><td>Lifetime step count</td><td>n/c<td></tr>
-				<tr><td>Total mutation count</td><td>n/c</td></tr>
-				<tr><td>Forced mutation count</td><td>n/c</td></tr>
-			</table>
+		<div class="infobox" id="sidebar_1">
+			<div class="infobox-title"><h1 class="infobox" id="creatureInfoTitle">No creature loaded</h1></div>
+			<div class="infobox-body" id="creatureInfoBody"></div>
 		</div>
-		<div class="infobox" id='sidebar_0'>
-			<div>
-				<h1 class='infobox'>Environment statistics</h1>
-				<div id='env_update'>HH:MM:SS</div>
+		<div class="infobox" id="sidebar_0">
+			<div class="infobox-title">
+				<h1 class="infobox">Environment statistics</h1>
+				<div id="env_update">HH:MM:SS</div>
 			</div>
-			<table class='infobox'>
-				<tr><td>Resources <small>min / max</small></td><th>n/c</th></tr>
-				<tr><td>Resources <small>avg (stdev) median</small></td><th>n/c</th></tr>
-				<tr><td>Bucket value</td><th>n/c ₿</th></tr>
-			</table>
+			<div class="infobox-body" id="envBody">
+				<table class="infobox">
+					<tr><td>Resources <small>min / max</small></td><th>n/c</th></tr>
+					<tr><td>Resources <small>avg (stdev) median</small></td><th>n/c</th></tr>
+					<tr><td>Bucket value</td><th>n/c ₿</th></tr>
+				</table>
+			</div>
 		</div>
-		<div class="infobox" id='sidebar_2' style="height: 600px;"><h1 class='infobox'>Custom visualization (TODO)</h1></div> <!-- ie. Hilbert projection -->
-		<div class="infobox" id='sidebar_2' style="height: 100%;"><h1 class='infobox'>Mythic events (TODO)</h1></div> <!-- real-time of ie. who dies, goes into stasis.. -->
+		<div class="infobox" id="sidebar_2" style="height: 600px;"> <!-- ie. Hilbert projection -->
+			<div class="infobox-title"><h1 class="infobox">Custom visualization (TODO)</h1></div>
+			<div class="infobox-body"></div>
+		</div>
+		<div class="infobox" id="sidebar_3" style="height: 100%;"> <!-- real-time of ie. who dies, goes into stasis.. -->
+			<div class="infobox-title"><h1 class="infobox">Mythic events (TODO)</h1></div>
+			<div class="infobox-body"></div>
+		</div>
 	</div>
 </div>
 
@@ -68,17 +59,26 @@
 	<div class="dialog-content">
 		<h2>Create Creature</h2>
 
-		<input type="text" id="creatureName" placeholder="Name">
-
-		<input type="date" id="creatureBirthdate">
-		<input type="text" id="creatureBirthplace"><!-- TODO https://psdtohtml.net/knowledge/html5/how-to-use-gps-html5.html -->
+		<label>Name
+			<input type="text" id="creatureName" maxlength="{{ max_name_len }}" required>
+		</label>
+		<p class="hint">Born today, wherever you are.</p>
+		<label>Birthplace <small id="creatureBirthplaceHint"></small>
+			<input type="text" id="creatureBirthplace" maxlength="{{ max_place_len }}" required>
+		</label>
+		<label>Genome length <small>({{ genome_len_min }}–{{ genome_len_max }} pairs)</small>
+			<input type="number" id="creatureGenomeLen" min="{{ genome_len_min }}" max="{{ genome_len_max }}" value="{{ default_genome_len }}" required>
+		</label>
 
 		<textarea
 			id="creatureText"
 			placeholder="Additional text"></textarea>
 
+		<p id="creatureError" class="form-error" role="alert"></p>
+
 		<div class="dialog-buttons">
 			<button id="createCreatureBtn">Create</button>
+			<button id="cancelCreatureBtn">Cancel</button>
 		</div>
 	</div>
 </div>
@@ -90,16 +90,19 @@
 		<div id="creatureList"></div>
 
 		<div class="dialog-buttons">
+			<button id="newCreatureBtn">New creature</button>
 			<button id="closeCreatureListBtn">Close</button>
 		</div>
 	</div>
 </div>
+{% endblock %}
 
+{% block scripts %}
 <script>
 	const HAS_CREATURES = {{ 'true' if has_creatures else 'false' }};
+	const MAX_CREATURES = {{ max_creatures|int }};
 </script>
+<script src="{{ url_for('static', filename='creatures.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 <!--script src="{{ url_for('static', filename='extras.js') }}"></script-->
-
-</body>
-</html>
+{% endblock %}

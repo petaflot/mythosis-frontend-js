@@ -229,3 +229,197 @@ div.quote_ref {
 	font-size: .8em;
 	align: right; /* TODO fix alignment */
 }
+
+/* common header (all pages, see templates/base.html) */
+#header a {
+	color: #0f0;
+}
+
+#menuBtn {
+	white-space: nowrap;
+}
+
+.menu-dropdown hr {
+	border: none;
+	border-top: 1px solid #555;
+	margin: 2px 0;
+}
+
+.site-nav {
+	display: flex;
+	gap: 1em;
+	white-space: nowrap;
+	margin-left: auto;	/* links and account sit on the right */
+	font-size: .9em;
+}
+
+.site-nav a {
+	text-decoration: none;
+}
+
+.site-nav a.current {
+	color: #9f9;
+	text-decoration: underline;
+}
+
+/* dropdown anchored to the right edge (account menu) */
+.menu-right .menu-dropdown {
+	right: 0;
+}
+
+.site-nav a:hover,
+#header .account a:hover {
+	text-decoration: underline;
+}
+
+#header .account {
+	white-space: nowrap;
+	font-size: .9em;
+}
+
+#header .account a {
+	text-decoration: none;
+}
+
+#header .username {
+	color: #9f9;
+	white-space: nowrap;
+}
+
+/* content pages */
+.content {
+	padding: 0 1em 1em 1em;
+}
+
+.card {
+	background: #111;
+	border: 1px solid #0a0;
+	padding: 1em 1.5em;
+	margin: 2em auto;
+	max-width: 30em;
+}
+
+.card h2 {
+	margin-top: 0;
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: .8em;
+}
+
+.form label,
+.dialog-content label {
+	display: flex;
+	flex-direction: column;
+	gap: .2em;
+}
+
+.form label.checkbox {
+	flex-direction: row;
+	align-items: center;
+	gap: .5em;
+}
+
+.form input[type="text"],
+.form input[type="password"],
+.form input[type="number"],
+.dialog-content input {
+	background: #000;
+	color: #0f0;
+	border: 1px solid #0a0;
+	padding: 5px;
+	font-family: inherit;
+	font-size: 1em;
+	box-sizing: border-box;
+}
+
+.form-error {
+	color: #f44;
+	margin: 0;
+	min-height: 1em;
+}
+
+.hint {
+	color: #090;
+	font-size: .85em;
+}
+
+.actions {
+	display: flex;
+	gap: 1em;
+}
+
+a.button {
+	color: #0f0;
+	border: 1px solid #0f0;
+	padding: 5px 10px;
+	text-decoration: none;
+}
+
+a.button:hover {
+	background-color: #0f0;
+	color: #000;
+}
+
+button:disabled,
+button:disabled:hover {
+	background-color: #111;
+	color: #555;
+	border-color: #555;
+	cursor: not-allowed;
+}
+
+.dialog-buttons {
+	display: flex;
+	gap: 10px;
+}
+
+/* admin */
+.flash {
+	padding: .5em 1em;
+	border: 1px solid;
+}
+
+.flash-ok {
+	color: #0f0;
+	background: #031;
+}
+
+.flash-error {
+	color: #f44;
+	background: #300;
+}
+
+.admin-table {
+	border-collapse: collapse;
+}
+
+.admin-table th,
+.admin-table td {
+	border: 1px solid #0a0;
+	padding: .3em .8em;
+	text-align: left;
+}
+
+/* admin: an account's creatures are shown, not selectable */
+#userCreaturesDialog .dialog-content {
+	width: 800px;
+	max-width: 95vw;
+}
+
+#userCreaturesList {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.readonly .creature-entry {
+	cursor: default;
+}
+
+#adminCreateCreature summary {
+	cursor: pointer;
+	margin-bottom: .5em;
+}

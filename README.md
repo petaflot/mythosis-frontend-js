@@ -14,8 +14,11 @@ Requires Python 3.10+.
 
 ```sh
 pip install quart termcolor prettyprinter pendulum
-PYTHONPATH=.. python serve.py        # http://localhost:5000
+PYTHONPATH=.. python serve.py create-admin USERNAME   # first run only: asks for a password
+PYTHONPATH=.. python serve.py                         # http://localhost:5000
 ```
+
+Player accounts are created by an admin at `/admin`, each with a fixed maximum number of creatures.
 
 `PYTHONPATH=..` makes the real mutation engine (`../mitosis.py`) importable. Without it, `serve.py` falls back to a dummy `Sequence` that mutates at random.
 
@@ -25,18 +28,20 @@ Optional modules, picked up if importable:
 |---------------|--------------------------------------------|-----------------------------------------|
 | `mitosis`     | `Sequence`, `resources_list`               | dummy sequence, empty resource list     |
 | `game_params` | `resource_count`                           | resource count for the server/puddle    |
-| `meta_login`  | `login_validator`                          | accepts any login                       |
+| `meta_login`  | `login_validator`                          | password checked against the database   |
 
-Set `MYTHOSIS_GAME_SECRET_KEY` to keep sessions valid across restarts (a random key is generated otherwise).
+Accounts, login sessions and creatures are stored in SQLite (`mythosis.db` next to `serve.py`, or the path in `MYTHOSIS_DB`). For each creature this covers its birth parameters, birth sequence, last effective step sequence and counters, but not its mutation history. With `meta_login`, the account must still exist in the database.
 
-For development, log in as `bob` with any password: it is the only account with creatures.
+Set `MYTHOSIS_GAME_SECRET_KEY` to a fixed value so that flash messages survive restarts (a random key is generated otherwise). Logins survive restarts either way.
 
 ## Layout
 
 - `serve.py`: Quart app with the page routes, the JSON API (`/api/creatures…`, `/api/bucket`), the step websocket (`/ws`) and the 5-second environment stats broadcast
+- `db.py`: SQLite schema and queries (users, sessions, creatures)
 - `custom_exceptions.py`: game events raised by the engine (`ForcedMutation`, `StasisAchieved`, `MutationImpossible`)
 - `static/script.js`: the play screen (sequence matrix, walk/run, creature list and infobox)
-- `templates/`: HTML pages
+- `static/menu.js`: the header menu common to all pages
+- `templates/`: HTML pages, all extending `base.html` (common header and menu)
 
 ## Gameplay notes
 

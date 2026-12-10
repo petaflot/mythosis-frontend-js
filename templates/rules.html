@@ -1,17 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mythosis</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Mythosis - Game Mechanics{% endblock %}
 
-<div id="header">
-	<h1>Mythosis - Game Mechanics</h1>
-</div>
-
+{% block content %}
 <h2>Puddle</h2>
 The puddle is the environment all creatures live in ; you can see it as a puddle full of life and other elements (elementary resources) in unknown concentrations (but some statistics are available to help you make the wise decision and deduce more information about the environment and the algorithm as a whole).
 <ol>
@@ -54,7 +44,7 @@ Creatures move around space and time in their environment with unitary steps. St
 	<li>recovery parameters may be adjusted based on user experience and system load</li>
 </ol>
 
-<h2><a label="stasis">Stasis</a></h2>
+<h2><a name="stasis">Stasis</a></h2>
 <i>Stasis</i> is a rare and particular state where a genomic sequence only allows for a single solution for spontaneous mutations. When stasis has been achieved, the creature evolves, one more pair is added to the left or right of the genetic sequence, making the game incrementaly a little harder each time.
 
 <div class="quote">
@@ -93,6 +83,4 @@ Creatures move around space and time in their environment with unitary steps. St
 
 <h2>Ethical considerations</h2>
 Just like our current world, Mythosis can be both an competitive and/or a collaborative game, just like Battle Royale, Squid Game, and countless others. One sure thing is, real people are not supposed to die or get hurt: we have our virtual pet-creatures for this exact purpose.
-
-</body>
-</html>
+{% endblock %}

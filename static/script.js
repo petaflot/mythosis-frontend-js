@@ -8,11 +8,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	const matrixDiv = document.getElementById('matrix');
 
-	const menuBtn = document.getElementById('menuBtn');
-	const menu = document.getElementById('menu');
+	const menu = document.getElementById('menu');	// common header menu, see menu.js
 
-	const environmentBox = document.getElementById('sidebar_0');
-	const creatureViewBox = document.getElementById('sidebar_1');
+	const environmentBody = document.getElementById('envBody');
+	const creatureInfoTitle = document.getElementById('creatureInfoTitle');
+	const creatureInfoBody = document.getElementById('creatureInfoBody');
 	const customViewBox = document.getElementById('sidebar_2');
 
 	const myCreaturesBtn = document.getElementById('myCreaturesBtn');
@@ -24,9 +24,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const createCreatureBtn = document.getElementById('createCreatureBtn');
 	const creatureName = document.getElementById('creatureName');
 	const creatureNameLabel = document.getElementById('creatureNameLabel');
-	const creatureBirthdate = document.getElementById('creatureBirthdate');
+	const creatureBirthplaceHint = document.getElementById('creatureBirthplaceHint');
 	const creatureBirthplace = document.getElementById('creatureBirthplace');
 	const creatureText = document.getElementById('creatureText');
+	const creatureGenomeLen = document.getElementById('creatureGenomeLen');
+	const creatureError = document.getElementById('creatureError');
+	const cancelCreatureBtn = document.getElementById('cancelCreatureBtn');
+	const newCreatureBtn = document.getElementById('newCreatureBtn');
 
 	let intervalId = null;
 	const nextBtn = document.getElementById('nextBtn');
@@ -72,101 +76,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 		console.log("Disconnected");
 	};
 
-	/*
-	 * creature details (shared by the infobox and the "My Creatures" list)
-	 */
-	function escapeHtml(v){
-		return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-	}
-
-	function creatureAge(birthdate){
-		const [by, bm, bd] = String(birthdate).split('-').map(Number);	// YYYY-MM-DD, local time
-		if(!by || !bm || !bd){
-			return 'n/c';
-		}
-		const now = new Date();
-		let years = now.getFullYear() - by;
-		let months = now.getMonth() + 1 - bm;
-		let days = now.getDate() - bd;
-		if(days < 0){
-			months--;
-			days += new Date(now.getFullYear(), now.getMonth(), 0).getDate();	// length of previous month
-		}
-		if(months < 0){
-			years--;
-			months += 12;
-		}
-		if(years < 0){
-			return 'not born yet';
-		}
-		const weeks = Math.floor(days / 7);
-		days %= 7;
-		const parts = [[years, 'year'], [months, 'month'], [weeks, 'week'], [days, 'day']]
-			.filter(([n]) => n > 0)
-			.map(([n, unit]) => `${n} ${unit}${n > 1 ? 's' : ''}`);
-		return parts.length ? parts.join(', ') : 'born today';
-	}
-
-	function creatureInfoTable(creature){
-		const len = creature.current_sequence?.length ?? creature.birth_sequence?.length ?? 'n/c';
-		return "<table class='infobox'>"+
-				"<tr><td>Birthdate</td><td>"+escapeHtml(creature.birthdate)+"</td></tr>"+
-				"<tr><td>Birthplace</td><td>"+escapeHtml(creature.birthplace)+"</td></tr>"+
-				"<tr><td>Creature age</td><td>"+creatureAge(creature.birthdate)+"</td></tr>"+
-				"<tr><td>Genome length</td><td>"+escapeHtml(creature.chromosomes ?? 1)+" x "+escapeHtml(len)+"</td></tr>"+
-				"<tr><td>Lifetime step count</td><td>"+escapeHtml(creature.steps ?? 'n/c')+"</td></tr>"+
-				"<tr><td>Total mutation count</td><td>"+escapeHtml(creature.mutations ?? 'n/c')+"</td></tr>"+
-				"<tr><td>Forced mutation count</td><td>"+escapeHtml(creature.forced_mutations ?? 'n/c')+"</td></tr>"+
-			"</table>";
-	}
-
-	/*
-	 * identicon: 7x7 horizontally mirrored grid, seeded by the creature's birth parameters ;
-	 * one hue per avatar, saturation and lightness drawn per pixel
-	 */
-	function seededRandom(str){
-		let h = 1779033703 ^ str.length;
-		for(let i = 0; i < str.length; i++){
-			h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
-			h = (h << 13) | (h >>> 19);
-		}
-		return () => {	// mulberry32
-			h = (h + 0x6D2B79F5) | 0;
-			let t = Math.imul(h ^ (h >>> 15), 1 | h);
-			t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-		};
-	}
-
-	function creatureIcon(creature){
-		const rand = seededRandom(
-			[creature.name, creature.birthdate, creature.birthplace, creature.birth_sequence].join('|')
-		);
-		const size = 7;
-		const half = Math.ceil(size / 2);	// columns drawn, the rest is mirrored
-		const hue = Math.floor(rand()*360);
-		let cells = '';
-		for(let y = 0; y < size; y++){
-			for(let x = 0; x < half; x++){
-				if(rand() < 0.5){
-					continue;
-				}
-				// mirrored pixels share their colour so the avatar stays symmetric
-				const fill = `hsl(${hue}, ${35 + Math.floor(rand()*45)}%, ${35 + Math.floor(rand()*35)}%)`;
-				cells += `<rect x="${x + 0.5}" y="${y + 0.5}" width="1" height="1" fill="${fill}"/>`;
-				if(x < size - 1 - x){
-					cells += `<rect x="${size - 1 - x + 0.5}" y="${y + 0.5}" width="1" height="1" fill="${fill}"/>`;
-				}
-			}
-		}
-		return `<svg class="creature-icon" viewBox="0 0 ${size + 1} ${size + 1}" shape-rendering="crispEdges">`+
-			`<rect width="${size + 1}" height="${size + 1}" fill="#f0f0f0"/>${cells}</svg>`;
-	}
-
 	function renderCreatureInfo(){
-		creatureViewBox.innerHTML = activeCreature ?
+		creatureInfoTitle.textContent = activeCreature ? activeCreature.name : 'No creature loaded';
+		creatureInfoBody.innerHTML = activeCreature ?
 			`<div class="creature-card">${creatureIcon(activeCreature)}<div class="creature-details">${creatureInfoTable(activeCreature)}</div></div>` : '';
 	}
+
+	/*
+	 * collapsible infoboxes: click a title bar to fold/unfold its box (remembered per box)
+	 */
+	document.querySelectorAll('.infobox-title').forEach(title => {
+		const box = title.closest('.infobox');
+		const key = `infobox-collapsed:${box.id}`;
+		box.classList.toggle('collapsed', localStorage.getItem(key) === '1');
+		title.onclick = () => {
+			const collapsed = box.classList.toggle('collapsed');
+			localStorage.setItem(key, collapsed ? '1' : '0');
+		};
+	});
 
 	setInterval(renderCreatureInfo, 60000);	// keeps the age current between steps
 
@@ -194,6 +121,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 			return;
 		}
 
+		if(data.type === 'not_authenticated'){
+			window.location.href = '/login';	// session expired or logged out elsewhere
+			return;
+		}
+
 		if(data.type === 'not_owned'){
 			console.warn("step refused by server (not your creature):", data.name);
 			return;
@@ -201,10 +133,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		{	// environment stats (broadcast has no 'type' field yet)
 			//console.log("Environment stats:", data.resources_total, data.resource_min, data.resource_max, data.resources_mean, data.resources_stdev, data.resources_median, data.bucket_value);
-			environmentBox.innerHTML = "<div>"+
-					"<h1 class='infobox'>Environment statistics</h1>"+
-					"<div id='env_update'>HH:MM:SS</div>"+ // TODO counter since last update
-				"</div>"+
+			// TODO env_update: counter since last update
+			environmentBody.innerHTML =
 				"<table class='infobox'>"+
 					//"<tr><td>Resources total</td><th>"+data.resources_total+"</th></tr>"+
 					"<tr><td>Resources <small>min / max</small></td><th>"+data.resource_min+" / "+data.resource_max+"</th></tr>"+
@@ -226,30 +156,73 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	/*
-	 * menu
-	 */
-
-	menuBtn.onclick = (e) => {
-		e.stopPropagation();
-		menu.classList.toggle('open');
-	};
-
-	document.addEventListener('click', (e) => {
-		if(!menu.contains(e.target)){
-			menu.classList.remove('open');
-		}
-	});
-
-	/*
 	 * creature creation
 	 */
 
+	/*
+	 * birthplace preset: the player's physical location, if the browser shares it ;
+	 * coordinates are turned into a place name by OpenStreetMap's Nominatim
+	 * (set REVERSE_GEOCODE_URL to null to keep raw coordinates and contact no third party)
+	 */
+	const REVERSE_GEOCODE_URL = 'https://nominatim.openstreetmap.org/reverse';
+	let birthplaceLocated = false;	// ask the browser once per page
+
+	function presetBirthplace(){
+		if(birthplaceLocated || creatureBirthplace.value || !navigator.geolocation){
+			return;
+		}
+		birthplaceLocated = true;
+		creatureBirthplaceHint.textContent = '(locating…)';
+
+		navigator.geolocation.getCurrentPosition(async (pos) => {
+			const { latitude, longitude } = pos.coords;
+			let place = `${latitude.toFixed(3)}, ${longitude.toFixed(3)}`;
+
+			if(REVERSE_GEOCODE_URL){
+				try {
+					const params = new URLSearchParams({
+						format: 'jsonv2', zoom: 10, lat: latitude, lon: longitude,
+						'accept-language': navigator.language || 'en',
+					});
+					const resp = await fetch(`${REVERSE_GEOCODE_URL}?${params}`);
+					if(resp.ok){
+						const address = (await resp.json()).address || {};
+						const locality = address.city || address.town || address.village || address.municipality || address.county;
+						if(locality){
+							place = [locality, address.country].filter(Boolean).join(', ');
+						}
+					}
+				} catch(err) {
+					console.warn("reverse geocoding failed, keeping coordinates:", err);
+				}
+			}
+
+			if(!creatureBirthplace.value){	// the player may have typed something meanwhile
+				creatureBirthplace.value = place.slice(0, creatureBirthplace.maxLength > 0 ? creatureBirthplace.maxLength : undefined);
+			}
+			creatureBirthplaceHint.textContent = '(from your location)';
+		}, (err) => {
+			console.info("location unavailable:", err.message);
+			creatureBirthplaceHint.textContent = '';
+		}, { timeout: 15000, maximumAge: 10 * 60 * 1000 });
+	}
+
+	function openCreateDialog(){
+		creatureError.textContent = '';
+		presetBirthplace();
+		creatureListDialog.classList.add('hidden');
+		creatureDialog.classList.remove('hidden');
+		menu.classList.remove('open');
+		creatureName.focus();
+	}
+
 	async function createCreature(){
+		creatureError.textContent = '';
 
 		const payload = {
 			name: creatureName.value,
-			birthdate: creatureBirthdate.value,
 			birthplace: creatureBirthplace.value,
+			genome_len: Number(creatureGenomeLen.value),
 			text: creatureText.value
 		};
 
@@ -264,18 +237,28 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 		);
 
-		if(resp.ok){
-			creatureDialog.classList.add('hidden');
+		const result = await resp.json().catch(() => ({}));
 
-			const creature = await resp.json();
+		if(!resp.ok){
+			creatureError.textContent = result.error || `creation failed (${resp.status})`;
+			return;
+		}
 
-			if(creature.creature){
-				loadCreature(creature.creature);
-			}
+		creatureDialog.classList.add('hidden');
+		creatureName.value = creatureBirthplace.value = creatureText.value = '';
+
+		if(result.creature){
+			loadCreature(result.creature);
 		}
 	}
 
 	createCreatureBtn.onclick = createCreature;
+
+	cancelCreatureBtn.onclick = () => {
+		creatureDialog.classList.add('hidden');
+	};
+
+	newCreatureBtn.onclick = openCreateDialog;
 
 	/*
 	 * formatting
@@ -592,15 +575,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 		creatureList.innerHTML = '';
 		creatureListTitle.textContent = `My Creatures (${creatures.length})`;
 
+		const left = MAX_CREATURES - creatures.length;
+		newCreatureBtn.disabled = left <= 0;
+		newCreatureBtn.textContent = left > 0 ? `New creature (${left} left)` : 'Creature limit reached';
+
 		if(creatures.length === 0){
-			creatureList.innerHTML = '<p>No creatures yet.</p>';
+			creatureList.innerHTML = MAX_CREATURES > 0 ?
+				'<p>No creatures yet.</p>' :
+				'<p>No creatures yet, and this account cannot create any: ask an administrator.</p>';
 		} else {
 			creatures.forEach(creature => {
-				const div =	document.createElement('div');
-				div.className = 'creature-entry';
-				div.innerHTML = creatureIcon(creature) +
-					`<div class="creature-details"><h3>${escapeHtml(creature.name)}</h3>` +
-					creatureInfoTable(creature) + `</div>`;
+				const div = creatureEntry(creature);
 
 				div.onclick = () => {
 					loadCreature(creature);
@@ -615,7 +600,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 		menu.classList.remove('open');
 	}
 
-	myCreaturesBtn.onclick = openCreatureList;
+	myCreaturesBtn.onclick = (e) => {
+		e.preventDefault();	// a link like on the other pages, but no navigation needed here
+		openCreatureList();
+	};
 
 	closeCreatureListBtn.onclick = () => {
 		creatureListDialog.classList.add('hidden');
@@ -685,12 +673,25 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const creatures = await resp.json();
 
 	if(creatures.length === 0){
-		creatureDialog.classList.remove('hidden');
+		if(MAX_CREATURES > 0){
+			openCreateDialog();
+		} else {
+			openCreatureList();
+		}
 		return;
 	}
 
+	// "My Creatures" from another page's menu lands here as /play#creatures
+	const listRequested = location.hash === '#creatures';
+	if(listRequested){
+		history.replaceState(null, '', location.pathname);
+	}
+
 	if(creatures.length === 1){
-		loadCreature(creatures[0]);
+		await loadCreature(creatures[0]);
+		if(listRequested){
+			openCreatureList();
+		}
 	} else {
 		openCreatureList();
 	}

@@ -1,24 +1,8 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mythosis</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Mythosis - Feature Bounty{% endblock %}
 
-<div id="header">
-	<h1>Mythosis - Feature Bounty</h1>
-
-	<p><a href="/play">Play now!</a></p>
-	<p><a href="/rules">Game Mechanics &amp; Rules</a></p>
-	<p><a href="/genetics">Genetics</a></p>
-</div>
-
+{% block content %}
 <h2>Care to help?</h2>
 
 <p>I have paid great attention to ensure the computational part of Mythosis is efficient and bug free ; however its frontend (Python Quart + Javascript) deserves some improvement and its source code is available on <a href="https://github.com/petaflot/mythosis-frontend-js">GitHub</a> ; this is why I have decided to offer game credits to anyone who submits a PR that either solves one of the listed <i>TODOs</i>, fixes a bug report, or offers a significant UI improvement.</p>
-
-</body>
-</html>
+{% endblock %}

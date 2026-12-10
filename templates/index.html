@@ -1,22 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mythosis</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Mythosis{% endblock %}
 
-<div id="header">
-	<h1>Mythosis</h1>
-
-	<p><a href="/play">Play now!</a></p>
-	<p><a href="/rules">Game Mechanics &amp; Rules</a></p>
-	<p><a href="/genetics">Genetics</a></p>
-	<p><a href="/bounty">Feature Bounty</a></p>
-</div>
-
+{% block content %}
 <center>
 <iframe width="560" height="315" src="https://youtu.be/-CxIgAhAd8U" frameborder="0" allowfullscreen style="margin-top: 1em;"></iframe>
 <br><a href="https://youtu.be/-CxIgAhAd8U">Watch on Youtube</a>
@@ -74,6 +59,4 @@ And yet, despite all their sophistication —&nbsp;or because of it&nbsp;— the
 	Shadow theory
 	Earth is nothing but a ginormous computer
 -->
-
-</body>
-</html>
+{% endblock %}

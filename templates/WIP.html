@@ -1,27 +1,10 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mythosis</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Mythosis - Work In Progress!{% endblock %}
 
-<div id="header">
-	<h1>Mythosis - Work In Progress!</h1>
-
-	<p><a href="/play">Play now!</a></p>
-	<p><a href="/rules">Game Mechanics &amp; Rules</a></p>
-	<p><a href="/genetics">Genetics</a></p>
-</div>
-
+{% block content %}
 <h2>This page is a work in progress</h2>
 
 <p>Nope.. this is not a <em>404 - Not Found</em> page ; there is supposed to be content here, and we know it! Unfortunately, you'll have to come back some other time...</p>
 
 <p><i>See you later, alligator!</i></p>
-
-
-</body>
-</html>
+{% endblock %}
