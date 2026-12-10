@@ -20,7 +20,8 @@ from copy import copy
 from termcolor import cprint, colored
 from prettyprinter import pprint
 
-STR_LEN = 7
+DEFAULT_RESOURCE_COUNT = 7
+STR_LEN = 42
 CHAR_SET = 'ACGT'	# TODO per-creature charset!
 
 app = Quart(__name__)
@@ -37,7 +38,7 @@ finally:
 		from game_params import resource_count
 	except ImportError:
 		cprint("Info: using default resource count", 'white')
-		resource_count = {k: 3 for k in resources_list}	# integer value is arbitrary, but seems like a good start
+		resource_count = {k: DEFAULT_RESOURCE_COUNT for k in resources_list}	# integer value is arbitrary, but seems like a good start
 
 
 class Environment:
@@ -112,7 +113,8 @@ except ImportError:
 
 		def step(self, force=None):
 			self.active_sequence = ''.join([choice(self.symbols) for _ in range(len(self.birth_sequence))])
-	
+			return self.active_sequence
+
 finally:
 	class Creature(Sequence):
 		def __init__(self, name, birthdate, birthplace, genome_len=STR_LEN, symbols=CHAR_SET, environment=local_environment):
@@ -149,17 +151,23 @@ finally:
 
 
 # TODO it should not be possible for two creatures to have both the same name and birth params
-ALPHA = Creature( name = 'Alpha',			birthdate = "2026-05-18", birthplace = "Lozâne"	)
+ALPHA = Creature( name = 'Alpha',			birthdate = "2026-05-18", genome_len = 42, birthplace = "Lozâne"	)
+BETA = Creature( name = 'Beta',				birthdate = "2026-12-10", genome_len = 12, birthplace = "Aigle VD"	)
+GAMMA = Creature( name = 'Gamma',			birthdate = "2026-12-10", genome_len = 15, birthplace = "Zurich"	)
+DELTA = Creature( name = 'Delta',			birthdate = "2026-12-10", genome_len = 24, birthplace = "La Chaux-de-Fonds"	)
 
 def current_user(start=False):
 	username = session.get("email")
 
 	USERS = {
-		"x": {
-			"username": "x",
+		"bob": {
+			"username": "bob",
 			"password_hash": "...",
 			"creatures": [
 				ALPHA.dic,
+				BETA.dic,
+				GAMMA.dic,
+				DELTA.dic,
 			],
 			"user_proj": [],
 		}
@@ -210,7 +218,6 @@ from asyncio import sleep as asleep, create_task, CancelledError
 from json import dumps as json_dumps
 async def broadcast():
 	dead = set()
-	print("broadcast(): started")
 
 	while True:
 		message = json_dumps( local_environment.stats() )
@@ -224,6 +231,7 @@ async def broadcast():
 
 		connected_clients.difference_update(dead)
 
+		# TODO do some additional effort to achieve ~constant client update interval
 		await asleep(5)
 
 
@@ -493,13 +501,13 @@ async def ws_play():
 					cprint(f"User with {session_token=} requested and got {e.count} custom mutations!", 'magenta')	# TODO
 
 			except MutationImpossible as e:
-				await websocket.send(str(e))
+				await websocket.send(e.human_readable())
 				# TODO actually kill creature (and release resources?) ref: FHR83KXZ
 			except ValueError:
 				pass # TODO exception handling can be removed once FHR83KXZ is cleared
 			except StasisAchieved as e:
 				# TODO add support for this condition in JS!
-				await websocket.send(str(e))
+				await websocket.send(e.human_readable())
 			else:
 				new_string = ALPHA.active_sequence
 				await websocket.send(new_string)

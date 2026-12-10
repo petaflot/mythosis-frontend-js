@@ -35,44 +35,6 @@ body, html {
 	height: calc(100% - 50px);
 }
 
-/* Sidebar */
-#sidebar {
-	width: 30%;
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-	padding: 10px;
-	box-sizing: border-box;
-}
-.placeholder {
-	flex: 1;
-	background-color: #222;
-	border: 1px solid #0f0;
-}
-
-#charPopup {
-    position: absolute;
-    display: none;
-    background-color: #000;
-    border: 1px solid #0f0;
-    padding: 4px;
-    z-index: 1000;
-    color: #0f0;
-    font-family: monospace;
-    display: flex;        /* horizontal layout */
-    flex-direction: row;  /* horizontal layout */
-    gap: 2px;             /* space between options */
-}
-
-.char-option {
-	padding: 2px 5px;
-	cursor: pointer;
-}
-.char-option:hover {
-	background-color: #0f0;
-	color: #000;
-}
-
 /* Buttons and switch */
 button, input[type="checkbox"] {
 	background-color: #111;
@@ -89,32 +51,6 @@ button:hover, button.active:hover {
 button.active {
 	background-color: #0a0;
 	color: #000;
-}
-
-.matrix-line.editable-line {
-    background-color: rgba(0,128,0,0.2); /* subtle green highlight */
-}
-
-#charPopup {
-    position: absolute;
-    display: none;
-    background-color: #000;
-    border: 1px solid #0f0;
-    padding: 4px;
-    z-index: 1000;
-    color: #0f0;
-    font-family: monospace;
-	font-size: 2em;
-}
-
-#charPopup .char-option {
-    padding: 2px 6px;
-    cursor: pointer;
-}
-
-#charPopup .char-option:hover,
-#charPopup .char-option.current-char {
-    background-color: rgba(0,255,0,0.5);
 }
 
 /* Disabled state */
@@ -223,4 +159,25 @@ div#health_ok {
 	width: 70%;	/* TODO */
 	background-color: #55ff00;
 	overflow: hidden;
+}
+
+div.quote {
+	border: solid 1px #00bb00;
+	background-color: #082200;
+	width: 900px;
+	padding: .7em;
+	margin: .5em;
+	/* TODO horizontal center in body/parent */
+}
+
+div.quote_text {
+	font-size: 1.1em;
+	width: 100%;
+	padding: .7em;
+}
+
+div.quote_ref {
+	width: 100%;
+	font-size: .8em;
+	align: right; /* TODO fix alignment */
 }

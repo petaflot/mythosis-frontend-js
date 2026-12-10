@@ -59,13 +59,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 		try {
 			const data = JSON.parse(event.data);
 			//console.log("Environment stats:", data.resources_total, data.resource_min, data.resource_max, data.resources_mean, data.resources_stdev, data.resources_median, data.bucket_value);
-			environmentBox.innerHTML = "<h1 class='infobox'>Environment statistics</h1>"+
+			environmentBox.innerHTML = "<div>"+
+					"<h1 class='infobox'>Environment statistics</h1>"+
+					"<div id='env_update'>HH:MM:SS</div>"+ // TODO counter since last update
+				"</div>"+
 				"<table class='infobox'>"+
 					//"<tr><td>Resources total</td><th>"+data.resources_total+"</th></tr>"+
-					"<tr><td>Resources <small>min/max</small></td><th>"+data.resource_min+"/"+data.resource_max+"</th></tr>"+
-					"<tr><td>Resources <small>avg/dev/median</small></td><th>"+data.resources_mean+"/"+data.resources_stdev+"/"+data.resources_median+"</th></tr>"+
+					"<tr><td>Resources <small>min / max</small></td><th>"+data.resource_min+" / "+data.resource_max+"</th></tr>"+
+					"<tr><td>Resources <small>avg (stdev) median</small></td><th>"+data.resources_mean+" ("+data.resources_stdev+") "+data.resources_median+"</th></tr>"+
 					"<tr><td>Bucket value</td><th>"+data.bucket_value+" ₿</th></tr>"+
-					"<tr><td>Updated</td><th>TODO secs. ago</th></tr>"+
 				"</table>"
 		} catch {
 			// TODO process Exception messages (see custom_exceptions.py)

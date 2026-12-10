@@ -1,8 +1,35 @@
+/* Sidebar */
+#sidebar {
+	width: 30%;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px;
+	box-sizing: border-box;
+}
+
+div.infobox {
+	/*flex: 1;*/
+	background-color: #222;
+	border: 1px solid #0f0;
+	padding-left: .25em;
+}
+
+div#env_update {
+	float: right;
+	padding-top: .2em;
+	margin-right: .5em;
+	font-size: .9em;
+	color: #009900;
+}
+
 h1.infobox {
-	font-size: 1em
+	font-size: 1em;
+	margin: .2em 0em .2em 0em;
+	float: left;
 }
 
 table.infobox {
-	width: 100%
+	width: 100%;
 }
 

@@ -16,11 +16,65 @@
 	font-size: 1.28em;
 }
 
+.matrix-line.editable-line {
+    background-color: rgba(0,128,0,0.2); /* subtle green highlight */
+}
+
 .char {
 	font-family: monospace;
 }
 
-.black-bold {
+#charPopup {
+    position: absolute;
+    display: none;
+    background-color: #000;
+    border: 1px solid #0f0;
+    padding: 4px;
+    z-index: 1000;
+    color: #0f0;
+    font-family: monospace;
+    display: flex;        /* horizontal layout */
+    flex-direction: row;  /* horizontal layout */
+    gap: 2px;             /* space between options */
+}
+
+#charPopup {
+    position: absolute;
+    display: none;
+    background-color: #000;
+    border: 1px solid #0f0;
+    padding: 4px;
+    z-index: 1000;
+    color: #0f0;
+    font-family: monospace;
+	font-size: 2em;
+}
+
+#charPopup .char-option {
+    padding: 2px 6px;
+    cursor: pointer;
+}
+
+#charPopup .char-option:hover,
+#charPopup .char-option.current-char {
+    background-color: rgba(0,255,0,0.5);
+}
+
+.char-option {
+	padding: 2px 5px;
+	cursor: pointer;
+}
+.char-option:hover {
+	background-color: #0f0;
+	color: #000;
+}
+
+.matrix-line .black-bold {
+	color: rgba(0,128,0,0.2);
+	font-weight: 700;
+}
+
+.matrix-line.editable-line .black-bold {
 	color: #000;
 	font-weight: 700;
 }
