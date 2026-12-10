@@ -13,7 +13,7 @@
 .matrix-line {
 	white-space: pre;
 	cursor: pointer;
-	font-size: 1.28em;
+	font-size: var(--matrix-font-size, 1.28em);	/* capped to the matrix width by fitMatrixFont() in script.js */
 }
 
 .matrix-line.editable-line {

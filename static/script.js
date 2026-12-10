@@ -58,6 +58,32 @@ document.addEventListener("DOMContentLoaded", async () => {
 		return Math.max( minHistorySize, visible );
 	}
 
+	/*
+	 * matrix font size: the default (1.28em, see matrix.css), capped so that a whole line fits the matrix width
+	 */
+	let matrixCharRatio = null;	// width of one monospace character / font size
+	function fitMatrixFont(){
+		const top = matrixDiv.firstElementChild;
+		if(!top){
+			return;
+		}
+		const cs = getComputedStyle(matrixDiv);
+		if(matrixCharRatio === null){
+			const probe = document.createElement('span');
+			probe.style.cssText = `position:absolute; visibility:hidden; white-space:pre; font-weight:700; font-family:${cs.fontFamily}; font-size:100px`;
+			probe.textContent = 'ACGT'.repeat(25);
+			document.body.appendChild(probe);
+			matrixCharRatio = probe.getBoundingClientRect().width / 100 / 100;
+			probe.remove();
+		}
+		const avail = matrixDiv.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+		const cols = top.dataset.sequence.length + 2;	// '> ' prefix
+		const preferred = parseFloat(cs.fontSize) * 1.28;
+		const fit = Math.floor( avail / (cols * matrixCharRatio) * 10 ) / 10;
+		matrixDiv.style.setProperty('--matrix-font-size', Math.min(preferred, fit) + 'px');
+	}
+	new ResizeObserver(fitMatrixFont).observe(matrixDiv);
+
 	let currentEditableLine = null;
 
 	let editableLineSpanSet = new Set();
@@ -398,6 +424,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 			birth_sequence: activeCreature.birth_sequence,
 			name: activeCreature.name,
 			symbols: CHAR_SET.join(''),
+			// matrix colour classes of each base (black-bold, white-bold, green, cyan, bold, edited), skipping the '> ' prefix
+			classes: Array.from(lineDiv.children).slice(2).map(span =>
+				Array.from(span.classList).filter(c => c !== 'matrix-char').join(' ')),
 		}}));
 	}
 
@@ -493,6 +522,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		else {
 			matrixDiv.appendChild(lineDiv);
 		}
+		fitMatrixFont();	// before trimming: the history size depends on the line height
 
 		while( matrixDiv.childNodes.length > historySize() ){
 			matrixDiv.removeChild( matrixDiv.lastChild );
@@ -662,6 +692,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		const buffer = matrixBuffers.get(creature.name);
 		if(buffer && buffer.nodes.length){
 			matrixDiv.append(...buffer.nodes);
+			fitMatrixFont();	// another creature may have another genome length
 			lastRes = buffer.lastRes;
 			setEditableRow(buffer.editable ?? 0);
 

@@ -54,11 +54,21 @@ A script names itself on its first line and registers a renderer:
 registerVisualization({
 	name: 'My visualization',
 	render(root, ctx){	// may be async
-		// ctx: { sequence, birth_sequence, name, symbols }
-		root.textContent = ctx.sequence;
+		// ctx: { sequence, birth_sequence, name, symbols, classes }
+		const pre = document.createElement('pre');
+		[...ctx.sequence].forEach((base, i) => {
+			const span = document.createElement('span');
+			span.className = ctx.classes[i];	// same colours as in the matrix
+			span.textContent = base;
+			pre.append(span);
+		});
+		root.replaceChildren(pre);
+		fitText(pre);	// fill the box without overflow
 	},
 });
 ```
+
+`ctx.classes[i]` holds the matrix colour classes of base `i` (`black-bold`, `white-bold`, `green`, `cyan`, `bold`, `edited`), which the frame styles like the main display. It also defines `.editable` (the editable line's background) and `.dim`. `fitText(el)` gives `el` the largest font size at which it fits the box, and refits when the box is resized.
 
 Scripts run in a sandboxed iframe with no network access. They can't use the player's session or call the game API, so an uploaded script can't act on the player's behalf. Errors appear in the box. `static/visualizations/hilbert.js` is a JS port of `hilbert.py`.
 

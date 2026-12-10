@@ -229,8 +229,8 @@ from datetime import date
 SESSION_COOKIE = "session_token"
 MAX_NAME_LEN = 40
 MAX_PLACE_LEN = 80
-GENOME_LEN_MIN = 4		# TODO check against the engine's actual limits
-GENOME_LEN_MAX = 64
+GENOME_LEN_MIN = 5
+GENOME_LEN_MAX = 256
 MAX_CREATURES_LIMIT = 100	# upper bound the admin can grant
 
 # live Creature objects, loaded from the DB on first use: creature id -> Creature
