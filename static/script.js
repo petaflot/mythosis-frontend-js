@@ -38,7 +38,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	const CHAR_SET = ['A','C','G','T'];	// TODO per-creature bases!
 
-	const historySize = 32;	// TODO configurable/dynamic
+	const minHistorySize = 32;	// lines kept even if not all visible
+
+	/*
+	 * number of history lines to keep: at least minHistorySize,
+	 * more if the matrix panel is tall enough to show them
+	 */
+	function historySize(){
+		const line = matrixDiv.firstElementChild;
+		if(!line || !line.offsetHeight){
+			return minHistorySize;
+		}
+		const visible = Math.ceil( matrixDiv.clientHeight / line.offsetHeight );
+		return Math.max( minHistorySize, visible );
+	}
 
 	let currentEditableLine = null;
 
@@ -55,9 +68,60 @@ document.addEventListener("DOMContentLoaded", async () => {
 		console.log("Disconnected");
 	};
 
+	/*
+	 * creature details (shared by the infobox and the "My Creatures" list)
+	 */
+	function escapeHtml(v){
+		return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+	}
+
+	function creatureAge(birthdate){
+		const birth = new Date(birthdate);
+		if(isNaN(birth)){
+			return 'n/c';
+		}
+		const days = Math.floor( (Date.now() - birth.getTime()) / 86400000 );
+		return days === 1 ? '1 day' : `${days} days`;
+	}
+
+	function creatureInfoTable(creature){
+		const len = creature.current_sequence?.length ?? creature.birth_sequence?.length ?? 'n/c';
+		return "<table class='infobox'>"+
+				"<tr><td>Birthdate</td><td>"+escapeHtml(creature.birthdate)+"</td></tr>"+
+				"<tr><td>Birthplace</td><td>"+escapeHtml(creature.birthplace)+"</td></tr>"+
+				"<tr><td>Creature age</td><td>"+creatureAge(creature.birthdate)+"</td></tr>"+
+				"<tr><td>Genome length</td><td>"+escapeHtml(creature.chromosomes ?? 1)+" x "+escapeHtml(len)+"</td></tr>"+
+				"<tr><td>Lifetime step count</td><td>"+escapeHtml(creature.steps ?? 'n/c')+"</td></tr>"+
+				"<tr><td>Mutation count</td><td>"+escapeHtml(creature.mutations ?? 'n/c')+"</td></tr>"+
+			"</table>";
+	}
+
+	function renderCreatureInfo(){
+		creatureViewBox.innerHTML = activeCreature ? creatureInfoTable(activeCreature) : '';
+	}
+
+	setInterval(renderCreatureInfo, 60000);	// keeps the age current between steps
+
 	ws.onmessage = (event) => {
+		let data = null;
 		try {
-			const data = JSON.parse(event.data);
+			data = JSON.parse(event.data);
+		} catch {
+			// TODO process Exception messages (see custom_exceptions.py)
+			addNewLine(event.data);
+			return;
+		}
+
+		if(data.type === 'creature_stats'){
+			if(activeCreature && data.name === activeCreature.name){
+				Object.assign(activeCreature, data);
+				addNewLine(data.current_sequence);
+				renderCreatureInfo();
+			}
+			return;
+		}
+
+		{	// environment stats (broadcast has no 'type' field yet)
 			//console.log("Environment stats:", data.resources_total, data.resource_min, data.resource_max, data.resources_mean, data.resources_stdev, data.resources_median, data.bucket_value);
 			environmentBox.innerHTML = "<div>"+
 					"<h1 class='infobox'>Environment statistics</h1>"+
@@ -69,9 +133,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 					"<tr><td>Resources <small>avg (stdev) median</small></td><th>"+data.resources_mean+" ("+data.resources_stdev+") "+data.resources_median+"</th></tr>"+
 					"<tr><td>Bucket value</td><th>"+data.bucket_value+" ₿</th></tr>"+
 				"</table>"
-		} catch {
-			// TODO process Exception messages (see custom_exceptions.py)
-			addNewLine(event.data);
 		}
 
 		/*
@@ -354,7 +415,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			matrixDiv.appendChild(lineDiv);
 		}
 
-		while( matrixDiv.childNodes.length > historySize ){
+		while( matrixDiv.childNodes.length > historySize() ){
 			matrixDiv.removeChild( matrixDiv.lastChild );
 		}
 
@@ -384,7 +445,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 	
 		//console.log("sending:", seq);
-		ws.send(seq);
+		ws.send(JSON.stringify({ name: activeCreature?.name, sequence: seq }));
 	}
 
 	function my_setInterval(new_interval) {
@@ -458,21 +519,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			creatures.forEach(creature => {
 				const div =	document.createElement('div');
 				div.className = 'creature-entry';
-				div.innerHTML = `
-					<h3>${creature.name}</h3>
-					<div>
-						<b>Birthdate:</b>
-						${creature.birthdate}
-					</div>
-					<div>
-						<b>Birthplace:</b>
-						${creature.birthplace}
-					</div>
-					<div>
-						Steps taken since birth:
-						${creature.steps}
-					</div>
-				`;
+				div.innerHTML = `<h3>${escapeHtml(creature.name)}</h3>` + creatureInfoTable(creature);
 
 				div.onclick = () => {
 					loadCreature(creature);
@@ -512,7 +559,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 		);
 
-		creatureNameLabel.innerHTML = creature.name;
+		creatureNameLabel.textContent = creature.name;
+		renderCreatureInfo();
 		matrixDiv.innerHTML = '';
 
 		lastRes = creature.birth_sequence;

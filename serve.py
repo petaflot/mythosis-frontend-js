@@ -127,6 +127,17 @@ finally:
 					birth_sequence = ''.join([choice(symbols) for _ in range(genome_len)]),
 					symbols=symbols, environment=local_environment,
 				)
+			# counters start after birth (the dummy Sequence calls step() from its __init__)
+			self.steps = 0		# actual steps taken since birth
+			self.mutations = 0	# pairs changed by those steps
+
+		def step(self, *args, **kwargs):
+			before = getattr(self, 'active_sequence', '')	# dummy Sequence steps before it is set
+			res = super().step(*args, **kwargs)	# raises (and is not counted) when no step took place
+			after = self.active_sequence
+			self.steps = getattr(self, 'steps', 0) + 1
+			self.mutations = getattr(self, 'mutations', 0) + sum(a != b for a, b in zip(before, after)) + abs(len(after) - len(before))
+			return res
 
 		def __str__(self):
 			return self.name
@@ -144,7 +155,9 @@ finally:
 					"birth_sequence": self.birth_sequence,
 					"current_sequence": self.active_sequence,
 					"creature_proj": [],
-					"steps": 10,
+					"chromosomes": 1,	# TODO multi-chromosomal entities
+					"steps": self.steps,
+					"mutations": self.mutations,
 				}
 			except ValueError:
 				pass # TODO exception handling can be removed once FHR83KXZ is cleared
@@ -155,6 +168,7 @@ ALPHA = Creature( name = 'Alpha',			birthdate = "2026-05-18", genome_len = 42, b
 BETA = Creature( name = 'Beta',				birthdate = "2026-12-10", genome_len = 12, birthplace = "Aigle VD"	)
 GAMMA = Creature( name = 'Gamma',			birthdate = "2026-12-10", genome_len = 15, birthplace = "Zurich"	)
 DELTA = Creature( name = 'Delta',			birthdate = "2026-12-10", genome_len = 24, birthplace = "La Chaux-de-Fonds"	)
+CREATURES = {c.name: c for c in (ALPHA, BETA, GAMMA, DELTA)}	# TODO per-user lookup
 
 def current_user(start=False):
 	username = session.get("email")
@@ -215,7 +229,7 @@ def is_logged_in():
 	BROADCAST-RELATED FUNCTIONS AND ROUTES
 """
 from asyncio import sleep as asleep, create_task, CancelledError
-from json import dumps as json_dumps
+from json import dumps as json_dumps, loads as json_loads
 async def broadcast():
 	dead = set()
 
@@ -486,9 +500,22 @@ async def ws_play():
 		while True:
 			data = await websocket.receive()
 
+			# client sends {"name": ..., "sequence": ...} ; a bare sequence string steps ALPHA (legacy)
+			creature = ALPHA
+			try:
+				msg = json_loads(data)
+			except ValueError:
+				msg = None
+			if isinstance(msg, dict):
+				creature = CREATURES.get(msg.get('name'))
+				data = msg.get('sequence')
+				if creature is None:
+					cprint(f"unknown creature {msg.get('name')!r}", 'red')
+					continue
+
 			try:
 				try:
-					ALPHA.step(data)
+					creature.step(data)
 
 				except ForcedMutation as e:
 					session_token = websocket.scope['headers'][10][1].split(b'; ')[2]
@@ -509,8 +536,7 @@ async def ws_play():
 				# TODO add support for this condition in JS!
 				await websocket.send(e.human_readable())
 			else:
-				new_string = ALPHA.active_sequence
-				await websocket.send(new_string)
+				await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
 
 	except Exception as e:
 		print(f"Connection closed: {e}")
