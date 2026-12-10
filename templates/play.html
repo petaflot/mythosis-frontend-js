@@ -41,9 +41,19 @@
 				</table>
 			</div>
 		</div>
-		<div class="infobox" id="sidebar_2" style="height: 600px;"> <!-- ie. Hilbert projection -->
-			<div class="infobox-title"><h1 class="infobox">Custom visualization (TODO)</h1></div>
-			<div class="infobox-body"></div>
+		<div class="infobox viz-box" id="sidebar_2" style="height: 600px;"> <!-- see static/visualizations.js -->
+			<div class="infobox-title"><h1 class="infobox">Custom visualization</h1></div>
+			<div class="infobox-body viz-body">
+				<div class="viz-controls">
+					<select id="vizSelect" title="Visualization script"></select>
+					<button id="vizUploadBtn" title="Add your own visualization script (.js), kept in this browser">Upload…</button>
+					<button id="vizDeleteBtn" title="Remove this script from this browser">Delete</button>
+					<a id="vizSource" target="_blank" hidden title="Source of this built-in script (and of the visualization API)">source</a>
+					<input type="file" id="vizUpload" accept=".js,text/javascript" hidden>
+				</div>
+				<div id="vizStatus" class="form-error" role="alert"></div>
+				<div id="vizFrame" class="viz-frame"></div>
+			</div>
 		</div>
 		<div class="infobox" id="sidebar_3" style="height: 100%;"> <!-- real-time of ie. who dies, goes into stasis.. -->
 			<div class="infobox-title"><h1 class="infobox">Mythic events (TODO)</h1></div>
@@ -104,5 +114,6 @@
 </script>
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
+<script src="{{ url_for('static', filename='visualizations.js') }}"></script>
 <!--script src="{{ url_for('static', filename='extras.js') }}"></script-->
 {% endblock %}

@@ -382,6 +382,23 @@ document.addEventListener("DOMContentLoaded", async () => {
 				editableLineSpanSet = new Set( Array.from( lineDiv.childNodes ).slice(2) );
 			}
 		});
+		emitSequence();
+	}
+
+	/*
+	 * tell listeners (custom visualization, see visualizations.js) about the editable sequence
+	 */
+	function emitSequence(){
+		const lineDiv = currentEditableLine === null ? null : matrixDiv.children[currentEditableLine];
+		if(!lineDiv || !activeCreature){
+			return;
+		}
+		document.dispatchEvent(new CustomEvent('mythosis:sequence', { detail: {
+			sequence: lineDiv.dataset.sequence,
+			birth_sequence: activeCreature.birth_sequence,
+			name: activeCreature.name,
+			symbols: CHAR_SET.join(''),
+		}}));
 	}
 
 	/*
@@ -453,6 +470,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if(activeCreature){
 			activeCreature.current_sequence = seq;
 		}
+		emitSequence();
 	}
 
 	/*

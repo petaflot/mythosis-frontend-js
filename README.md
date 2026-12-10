@@ -43,6 +43,25 @@ Set `MYTHOSIS_GAME_SECRET_KEY` to a fixed value so that flash messages survive r
 - `static/menu.js`: the header menu common to all pages
 - `templates/`: HTML pages, all extending `base.html` (common header and menu)
 
+## Custom visualizations
+
+The "Custom visualization" box on the play page draws the currently editable sequence, and redraws it whenever that sequence changes: after a step, an edit, a row change or a creature change. Built-in scripts live in `static/visualizations/` and are listed automatically. Players can upload their own `.js` files, which are kept in their browser's localStorage.
+
+A script names itself on its first line and registers a renderer:
+
+```js
+// @name My visualization
+registerVisualization({
+	name: 'My visualization',
+	render(root, ctx){	// may be async
+		// ctx: { sequence, birth_sequence, name, symbols }
+		root.textContent = ctx.sequence;
+	},
+});
+```
+
+Scripts run in a sandboxed iframe with no network access. They can't use the player's session or call the game API, so an uploaded script can't act on the player's behalf. Errors appear in the box. `static/visualizations/hilbert.js` is a JS port of `hilbert.py`.
+
 ## Gameplay notes
 
 - Each step is sent over the websocket as `{"name", "sequence"}`. The server only steps creatures owned by the logged-in user, at no more than `MAX_STEPS_PER_SECOND`, whatever the client asks for.

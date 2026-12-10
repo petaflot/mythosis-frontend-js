@@ -28,7 +28,7 @@ STR_LEN = 42
 CHAR_SET = 'ACGT'	# TODO per-creature charset!
 
 app = Quart(__name__)
-from os import environ
+from os import environ, path, listdir
 app.secret_key = environ.get("MYTHOSIS_GAME_SECRET_KEY", ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]))
 
 try:
@@ -420,6 +420,29 @@ async def feature_bounty():
 @app.route('/TODO')
 async def info_wip():
 	return await render_template('WIP.html')
+
+
+"""
+	VISUALIZATIONS (static/visualizations/*.js, see static/visualizations.js)
+"""
+import re
+VISUALIZATIONS_DIR = path.join(path.dirname(path.abspath(__file__)), 'static', 'visualizations')
+
+@app.route('/api/visualizations')
+async def api_visualizations():
+	"""built-in visualization scripts ; display name from a first line like '// @name Hilbert curve'"""
+	items = []
+	for filename in sorted(listdir(VISUALIZATIONS_DIR)):
+		if not filename.endswith('.js'):
+			continue
+		with open(path.join(VISUALIZATIONS_DIR, filename), encoding='utf-8') as f:
+			m = re.match(r'//\s*@name\s+(.+)', f.readline())
+		items.append({
+			'id': f"builtin:{filename[:-3]}",
+			'name': m.group(1).strip() if m else filename[:-3],
+			'url': url_for('static', filename=f'visualizations/{filename}'),
+		})
+	return jsonify(items)
 
 
 """
