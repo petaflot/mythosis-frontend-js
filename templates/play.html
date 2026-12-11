@@ -126,6 +126,7 @@
 	const HAS_CREATURES = {{ 'true' if has_creatures else 'false' }};
 	const MAX_CREATURES = {{ max_creatures|int }};
 	const CAN_DESTROY = {{ 'true' if can_destroy else 'false' }};	// enforced by the server too
+	const CAN_SLAUGHTER = {{ 'true' if can_slaughter else 'false' }};	// enforced by the server too
 	const CHARSET = {{ charset|tojson }};	// the account's bases, in the roles of A, C, G, T (see db.py)
 </script>
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>

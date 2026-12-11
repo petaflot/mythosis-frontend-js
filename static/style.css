@@ -525,3 +525,16 @@ body.creature-dead div.health .deceased-label {
 .admin-table tr.dead td {
 	color: #888;
 }
+
+/* admin: an account's bases, editable in the accounts table */
+.charset-form {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	margin: 0;
+}
+
+.charset-form input {
+	font-family: monospace;
+	width: 5em;
+}

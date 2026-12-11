@@ -702,6 +702,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 					loadCreature(creature);
 					creatureListDialog.classList.add('hidden');
 				};
+				if(CAN_SLAUGHTER){
+					addSlaughterButton(div, creature);
+				}
 
 				creatureList.appendChild(div);
 			});
@@ -709,6 +712,40 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		creatureListDialog.classList.remove('hidden');
 		menu.classList.remove('open');
+	}
+
+	function addSlaughterButton(div, creature){
+		const actions = document.createElement('div');
+		actions.className = 'corpse-actions';
+		const btn = document.createElement('button');
+		btn.textContent = 'Slaughter';
+		btn.title = 'Kill this creature: it goes to the Pet Sematary';
+		const error = document.createElement('span');
+		error.className = 'form-error';
+
+		btn.onclick = async (e) => {
+			e.stopPropagation();	// don't load the creature
+			if(!confirm(`Slaughter ${creature.name}? It will go to the Pet Sematary.`)){
+				return;
+			}
+			error.textContent = '';
+			const resp = await fetch('/api/creatures/slaughter', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name: creature.name }),
+			});
+			const result = await resp.json().catch(() => ({}));
+			if(!resp.ok){
+				error.textContent = result.error || `failed (${resp.status})`;
+				return;
+			}
+			logEvent(`${creature.name} was slaughtered.`, 'death');
+			markDead(result.creature);	// stays loaded read-only if it is the active one
+			openCreatureList();
+		};
+
+		actions.append(btn, error);
+		div.querySelector('.creature-details').appendChild(actions);
 	}
 
 	myCreaturesBtn.onclick = (e) => {
