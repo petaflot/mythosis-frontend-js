@@ -1,0 +1,1 @@
+- raising StasisAchieved is probably broken ; ref_chain.half_seq does not exist in this context
