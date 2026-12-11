@@ -9,11 +9,12 @@
 
 {% block menu_items %}
 			<a href="/play#creatures" id="myCreaturesBtn">My Creatures</a>
+			<a href="/play#sematary" id="semataryBtn">Pet Sematary</a>
 {% endblock %}
 
 {% block header %}
 	<label id="creatureNameLabel">No creature loaded</label>
-	<div class="health"><div id="health_ok">&nbsp;</div></div><!-- TODO -->
+	<div class="health"><div id="health_ok">&nbsp;</div><span class="deceased-label">&dagger; deceased</span></div><!-- TODO -->
 	<button id="nextBtn">Take step</button>
 	<button id="walkBtn">Walk</button>
 	<button id="runBtn">Run</button>
@@ -105,12 +106,27 @@
 		</div>
 	</div>
 </div>
+
+<!-- deceased creatures, most recent death first: kept for analysis (loaded read-only) until destroyed -->
+<div id="semataryDialog" class="dialog hidden">
+	<div class="dialog-content">
+		<h2 id="semataryTitle">Pet Sematary</h2>
+
+		<div id="semataryList"></div>
+
+		<div class="dialog-buttons">
+			<button id="closeSemataryBtn">Close</button>
+		</div>
+	</div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
 	const HAS_CREATURES = {{ 'true' if has_creatures else 'false' }};
 	const MAX_CREATURES = {{ max_creatures|int }};
+	const CAN_DESTROY = {{ 'true' if can_destroy else 'false' }};	// enforced by the server too
+	const CHARSET = {{ charset|tojson }};	// the account's bases, in the roles of A, C, G, T (see db.py)
 </script>
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>

@@ -31,6 +31,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const creatureError = document.getElementById('creatureError');
 	const cancelCreatureBtn = document.getElementById('cancelCreatureBtn');
 	const newCreatureBtn = document.getElementById('newCreatureBtn');
+	const semataryBtn = document.getElementById('semataryBtn');
+	const semataryDialog = document.getElementById('semataryDialog');
+	const semataryList = document.getElementById('semataryList');
+	const semataryTitle = document.getElementById('semataryTitle');
+	const closeSemataryBtn = document.getElementById('closeSemataryBtn');
+	const eventsBody = document.querySelector('#sidebar_3 .infobox-body');
 
 	let intervalId = null;
 	const nextBtn = document.getElementById('nextBtn');
@@ -41,7 +47,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	const charPopup = document.getElementById('charPopup');
 
-	const CHAR_SET = ['A','C','G','T'];	// TODO per-creature bases!
+	const CHAR_SET = Array.from(CHARSET);	// the account's bases, in the roles of A, C, G, T (see play.html)
 
 	const minHistorySize = 32;	// lines kept even if not all visible
 
@@ -71,7 +77,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if(matrixCharRatio === null){
 			const probe = document.createElement('span');
 			probe.style.cssText = `position:absolute; visibility:hidden; white-space:pre; font-weight:700; font-family:${cs.fontFamily}; font-size:100px`;
-			probe.textContent = 'ACGT'.repeat(25);
+			probe.textContent = CHAR_SET.join('').repeat(25);
 			document.body.appendChild(probe);
 			matrixCharRatio = probe.getBoundingClientRect().width / 100 / 100;
 			probe.remove();
@@ -97,15 +103,53 @@ document.addEventListener("DOMContentLoaded", async () => {
 		console.log("Connected to backend");
 	};
 
-	ws.onclose = () => {
+	ws.onclose = (event) => {
 		// TODO show a more obvious info popup
-		console.log("Disconnected");
+		console.log("Disconnected", event.code, event.reason);
+		stopAuto();
+		logEvent(`Connection to the server lost (code ${event.code}${event.reason ? ': ' + event.reason : ''}) ; reload the page.`, 'death');
 	};
 
 	function renderCreatureInfo(){
-		creatureInfoTitle.textContent = activeCreature ? activeCreature.name : 'No creature loaded';
+		const dead = !!activeCreature?.dead;
+		if(activeCreature){
+			creatureInfoTitle.innerHTML = creatureNameHtml(activeCreature);
+		} else {
+			creatureInfoTitle.textContent = 'No creature loaded';
+		}
 		creatureInfoBody.innerHTML = activeCreature ?
-			`<div class="creature-card">${creatureIcon(activeCreature)}<div class="creature-details">${creatureInfoTable(activeCreature)}</div></div>` : '';
+			`<div class="creature-card${dead ? ' dead' : ''}">${creatureIcon(activeCreature)}<div class="creature-details">${creatureInfoTable(activeCreature)}</div></div>` : '';
+
+		// a deceased creature can be looked at (matrix, visualization) but not stepped nor edited
+		document.body.classList.toggle('creature-dead', dead);
+		creatureNameLabel.textContent = activeCreature ? activeCreature.name : 'No creature loaded';	// deceased: see the health bar
+		[nextBtn, toggleWalk, toggleRun].forEach(btn => {
+			btn.disabled = dead || !activeCreature;
+			btn.title = dead ? `${activeCreature.name} is deceased` : '';
+		});
+		if(dead){
+			stopAuto();
+			charPopup.style.display = 'none';
+		}
+	}
+
+	function stopAuto(){
+		autoIntervalMs = null;
+		clearInterval(intervalId);
+		intervalId = null;
+		toggleWalk.classList.remove('active');
+		toggleRun.classList.remove('active');
+	}
+
+	/*
+	 * "Mythic events" infobox: newest first
+	 */
+	function logEvent(text, cls=''){
+		const p = document.createElement('p');
+		p.className = `mythic-event ${cls}`;
+		const t = new Date();
+		p.textContent = `${t.toTimeString().slice(0, 8)} ${text}`;
+		eventsBody.prepend(p);
 	}
 
 	/*
@@ -128,8 +172,27 @@ document.addEventListener("DOMContentLoaded", async () => {
 		try {
 			data = JSON.parse(event.data);
 		} catch {
-			// TODO process Exception messages (see custom_exceptions.py)
-			addNewLine(event.data);
+			// plain-text exception messages (see custom_exceptions.py) ; not a sequence, so not added to the matrix
+			logEvent(event.data);
+			return;
+		}
+
+		if(data.type === 'creature_died'){
+			logEvent(data.message || `${data.name} has died.`, 'death');
+			markDead(data);
+			return;
+		}
+
+		if(data.type === 'step_error'){
+			// server-side failure (details in the server's console / q log) ; the creature itself is fine
+			console.error("step failed on the server:", data.name, "ref", data.ref);
+			stopAuto();
+			logEvent(`Step of ${data.name} failed on the server (ref ${data.ref}).`, 'death');
+			return;
+		}
+
+		if(data.type === 'dead'){
+			markDead({name: data.name, dead: true});
 			return;
 		}
 
@@ -367,7 +430,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		if(currentEditableLine === rowIndex){
 
-			if(col >= 2){
+			if(col >= 2 && !activeCreature?.dead){	// corpses cannot be edited
 		    	// stop running/walking
 		    	autoIntervalMs = null;
 		    	clearInterval(intervalId);
@@ -441,7 +504,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		charPopup.style.flexDirection = 'row';
 		charPopup.style.gap = '2px';
 		const currentChar = charSpan.textContent;
-		CHAR_SET.forEach(c => {
+		[...CHAR_SET].sort().forEach(c => {	// alphabetical: the role order (see db.py) is not meant to be read
 			const option = document.createElement('div');
 			option.className = 'char-option';
 			option.textContent = c;
@@ -534,7 +597,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	function triggerNextStep(){
-		if(currentEditableLine === null){
+		if(currentEditableLine === null || !activeCreature || activeCreature.dead){
 			return;
 		}
 		// TODO clear top of history! (above edited line)
@@ -621,7 +684,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		const creatures = await resp.json();
 
 		creatureList.innerHTML = '';
-		creatureListTitle.textContent = `My Creatures (${creatures.length})`;
+		creatureListTitle.textContent = `My Creatures (${creatures.length})`;	// living only: the deceased are in the Pet Sematary
 
 		const left = MAX_CREATURES - creatures.length;
 		newCreatureBtn.disabled = left <= 0;
@@ -657,9 +720,112 @@ document.addEventListener("DOMContentLoaded", async () => {
 		creatureListDialog.classList.add('hidden');
 	};
 
+	/*
+	 * Pet Sematary: deceased creatures, most recent death first (server order) ;
+	 * loadable for analysis (read-only), destroyable if the account may
+	 */
+	async function openSematary(){
+		const resp = await fetch('/api/creatures/sematary');
+		if(!resp.ok){
+			console.error("failed to fetch the sematary");
+			return;
+		}
+		const creatures = await resp.json();
+
+		semataryList.replaceChildren();
+		semataryTitle.textContent = `Pet Sematary (${creatures.length})`;
+		if(creatures.length === 0){
+			semataryList.innerHTML = '<p>Nobody rests here yet.</p>';
+		}
+		creatures.forEach(creature => {
+			const div = creatureEntry(creature);
+			div.title = 'Load for analysis (read-only)';
+			div.onclick = () => {
+				loadCreature(creature);
+				semataryDialog.classList.add('hidden');
+			};
+			if(CAN_DESTROY){
+				addDestroyButton(div, creature);
+			}
+			semataryList.appendChild(div);
+		});
+
+		creatureListDialog.classList.add('hidden');
+		semataryDialog.classList.remove('hidden');
+		menu.classList.remove('open');
+	}
+
+	function addDestroyButton(div, creature){
+		const actions = document.createElement('div');
+		actions.className = 'corpse-actions';
+		const btn = document.createElement('button');
+		btn.textContent = 'Destroy';
+		btn.title = 'Delete this creature for good: nothing is kept';
+		const error = document.createElement('span');
+		error.className = 'form-error';
+
+		btn.onclick = async (e) => {
+			e.stopPropagation();	// don't load the creature
+			if(!confirm(`Destroy ${creature.name} for good? This cannot be undone.`)){
+				return;
+			}
+			error.textContent = '';
+			const resp = await fetch('/api/creatures/destroy', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name: creature.name }),
+			});
+			const result = await resp.json().catch(() => ({}));
+			if(!resp.ok){
+				error.textContent = result.error || `failed (${resp.status})`;
+				return;
+			}
+			logEvent(`${creature.name} was destroyed.`);
+			matrixBuffers.delete(creature.name);
+			if(activeCreature?.name === creature.name){
+				unloadCreature();
+			}
+			openSematary();
+		};
+
+		actions.append(btn, error);
+		div.querySelector('.creature-details').appendChild(actions);
+	}
+
+	semataryBtn.onclick = (e) => {
+		e.preventDefault();
+		openSematary();
+	};
+
+	closeSemataryBtn.onclick = () => {
+		semataryDialog.classList.add('hidden');
+	};
+
+	/*
+	 * the server says a creature died (or already was deceased): it stays loaded, read-only
+	 */
+	function markDead(data){
+		// other creatures are re-fetched (with their death) whenever a list is opened
+		if(activeCreature?.name !== data.name){
+			return;
+		}
+		const { type, message, ...creature } = data;
+		Object.assign(activeCreature, creature, { dead: true });
+		renderCreatureInfo();
+	}
+
+	function unloadCreature(){
+		stopAuto();
+		activeCreature = null;
+		lastRes = '';
+		currentEditableLine = null;
+		matrixDiv.replaceChildren();
+		renderCreatureInfo();
+	}
+
 	async function loadCreature(creature){
 		if ( creature === null ) {
-			console.log("TODO this should not happen (all user's creatures are dead?)");
+			console.log("TODO this should not happen (all user's creatures are deceased?)");
 			return;
 		}
 
@@ -720,6 +886,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	const creatures = await resp.json();
+
+	renderCreatureInfo();	// step buttons disabled until a living creature is loaded
+
+	if(location.hash === '#sematary'){
+		history.replaceState(null, '', location.pathname);
+		if(creatures.length === 1){
+			await loadCreature(creatures[0]);
+		}
+		openSematary();
+		return;
+	}
 
 	if(creatures.length === 0){
 		if(MAX_CREATURES > 0){

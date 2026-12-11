@@ -13,23 +13,53 @@ from quart import (
 	url_for
 )
 
-from random import choice
+from random import choice, random, randrange
 from time import monotonic
 import hashlib
 from copy import copy
 
 from termcolor import cprint, colored
 from prettyprinter import pprint
+import traceback
+import secrets
+
+try:
+	import q	# optional debugging aid (pip install q): logs to $TMPDIR/q, e.g. tail -f /tmp/q
+
+	class _QRandom:
+		"""q saves strings over 80 chars to $TMPDIR/qNNNNNNNN.txt, named with random.randrange(1e8): a float, refused since Python 3.12"""
+		@staticmethod
+		def randrange(stop):
+			return randrange(int(stop))
+	q.random = _QRandom()
+except ImportError:
+	q = None
+
+def debug_exception(e, **context):
+	"""
+		full traceback on the console, plus the exception and its context in q's log if q is installed ;
+		returns a short reference to quote to the client instead of any detail
+	"""
+	ref = secrets.token_hex(4)
+	cprint(f"[{ref}] " + ''.join(traceback.format_exception(e)), 'red')
+	if q is not None:
+		try:	# debugging must never break the game
+			q.q(ref, e)
+			q.q(context)
+		except Exception as qe:
+			cprint(f"[{ref}] q failed: {qe!r}", 'yellow')
+	return ref
 
 DEFAULT_RESOURCE_COUNT = 7
 MAX_STEPS_PER_SECOND = 4	# server-side cap ; matches the client's "Run" speed (250ms)
 STEP_BURST = 2			# steps allowed back-to-back, absorbs network jitter
 STR_LEN = 42
-CHAR_SET = 'ACGT'	# TODO per-creature charset!
 
-app = Quart(__name__)
 from os import environ, path, listdir
-app.secret_key = environ.get("MYTHOSIS_GAME_SECRET_KEY", ''.join([choice(CHAR_SET) for _ in range(STR_LEN)]))
+import db
+DUMMY_DEATH_RATE = float(environ.get("MYTHOSIS_DUMMY_DEATH_RATE", 0.01))	# dummy Sequence only: chance to die at each step
+app = Quart(__name__)
+app.secret_key = environ.get("MYTHOSIS_GAME_SECRET_KEY", secrets.token_hex(STR_LEN))
 
 try:
 	from mitosis import resources_list
@@ -103,17 +133,28 @@ local_environment = Environment(resources_list, resource_count)
 from datetime import datetime
 ENV_UPDATE_TS = datetime.now()
 
+MITOSIS_BASES = 'ACGT'	# the bases Sequence works with ; a charset gives the owner's bases in these roles (see db.py)
+
 try:
-	from mitosis import Sequence
+	from mitosis import Sequence	# works in ACGT only: Creature translates from and to the owner's charset
 except ImportError:
 	cprint("Info: using dummy Sequence", 'yellow')
 	class Sequence:
-		def __init__(self, birth_sequence, sleep_sequence=None, symbols=CHAR_SET, environment=local_environment):
+		"""like mitosis.Sequence, works in ACGT: Creature translates from and to the owner's charset"""
+		def __init__(self, birth_sequence, sleep_sequence=None, symbols=MITOSIS_BASES, environment=local_environment):
 			self.birth_sequence = birth_sequence
 			self.symbols = symbols
 			# like mitosis.Sequence: start from the sleep sequence if given, else from the birth sequence
-			self.active_sequence = birth_sequence if sleep_sequence is None else sleep_sequence
+			self._sequence = birth_sequence if sleep_sequence is None else sleep_sequence
+			self._half_stepped = False
 			self.environment = local_environment
+
+		@property
+		def active_sequence(self):
+			# like mitosis.Sequence (Chain.half_seq): unreadable after a step failed half-way
+			if self._half_stepped:
+				raise ValueError
+			return self._sequence
 
 		def step(self, force=None):
 			# like mitosis.Sequence: a player-edited sequence raises ForcedMutation instead of stepping
@@ -121,15 +162,20 @@ except ImportError:
 				force_count = sum(a != b for a, b in zip(self.active_sequence, force)) + abs(len(force) - len(self.active_sequence))
 				if force_count:
 					raise ForcedMutation(force_count)
-			self.active_sequence =''.join([choice(self.symbols) for _ in range(len(self.birth_sequence))])
-			return self.active_sequence
+			if random() < DUMMY_DEATH_RATE:
+				# like mitosis.Sequence: the chain is already expanded when recombination finds no resources
+				self._half_stepped = True
+				raise MutationImpossible(self.name, position=randrange(len(self._sequence) - 1), missing=['dummy'], weights=[0.0])
+			self._sequence = ''.join([choice(self.symbols) for _ in range(len(self.birth_sequence))])
+			return self._sequence
 
 finally:
 	def relative_mutations(birth_sequence, current_sequence):
 		"""pairs that differ between birth and the last effective step (at most the genome length)"""
 		return sum(a != b for a, b in zip(birth_sequence, current_sequence)) + abs(len(current_sequence) - len(birth_sequence))
 
-	def creature_dic(id, name, birthdate, birthplace, birth_sequence, current_sequence, steps, mutations, forced_mutations, **extra):
+	def creature_dic(id, name, birthdate, birthplace, birth_sequence, current_sequence, steps, mutations, forced_mutations,
+			died_at=None, death_cause=None, **extra):
 		"""creature as sent to the browser ; extra keys (e.g. owner) are passed through"""
 		return {
 			"id": id,
@@ -145,37 +191,59 @@ finally:
 			"mutations": mutations,
 			"relative_mutations": relative_mutations(birth_sequence, current_sequence),
 			"forced_mutations": forced_mutations,
+			"dead": died_at is not None,	# deceased: in the Sematary
+			"died_at": died_at,
+			"death_cause": death_cause,
 			**extra,
 		}
 
 	class Creature(Sequence):
+		"""
+			sequences in and out of a Creature (DB, browser) are in the owner's charset (symbols) ;
+			Sequence only ever sees them in ACGT: the translation happens here, both ways
+		"""
 		def __init__(self, name, birthdate, birthplace, birth_sequence, current_sequence=None,
-				steps=0, mutations=0, forced_mutations=0, creature_id=None, symbols=CHAR_SET, environment=local_environment):
+				steps=0, mutations=0, forced_mutations=0, creature_id=None, symbols=db.DEFAULT_CHARSET, environment=local_environment):
 			self.id = creature_id
 			self.name = name
 			self.birthdate = birthdate
 			self.birthplace = birthplace
-			#self.symbols = symbols
+			self.charset = symbols
+			self._to_bases = str.maketrans(symbols, MITOSIS_BASES)
+			self._from_bases = str.maketrans(MITOSIS_BASES, symbols)
 
 			super().__init__(
-					birth_sequence = birth_sequence,
+					birth_sequence = self.to_bases(birth_sequence),
 					# resume from the last effective step (None: start from the birth sequence)
-					sleep_sequence = current_sequence if current_sequence and current_sequence != birth_sequence else None,
-					symbols=symbols, environment=local_environment,
+					sleep_sequence = self.to_bases(current_sequence) if current_sequence and current_sequence != birth_sequence else None,
+					symbols=MITOSIS_BASES, environment=local_environment,
 				)
+			# last effective step (owner's charset), kept here because a failed step can leave active_sequence unreadable
+			self.last_sequence = self.from_bases(self.active_sequence)
 			self.steps = steps			# actual steps taken since birth
 			self.mutations = mutations	# total pairs changed by those steps
 			self.forced_mutations = forced_mutations	# pairs changed on the player's request
 			self._step_tokens = STEP_BURST	# rate limiting (token bucket)
 			self._step_refill = monotonic()
 
+		def to_bases(self, seq):
+			"""owner's charset -> ACGT ; ValueError on any other symbol"""
+			if not set(seq) <= set(self.charset):
+				raise ValueError(f"{self.name!r}: symbols {''.join(sorted(set(seq) - set(self.charset)))!r} not in charset {self.charset!r}")
+			return seq.translate(self._to_bases)
+
+		def from_bases(self, seq):
+			"""ACGT -> owner's charset"""
+			return seq.translate(self._from_bases)
+
 		@classmethod
-		def from_row(cls, row):
+		def from_row(cls, row, symbols):
+			"""symbols: the owner's charset"""
 			return cls(
 				name=row['name'], birthdate=row['birthdate'], birthplace=row['birthplace'],
 				birth_sequence=row['birth_sequence'], current_sequence=row['current_sequence'],
 				steps=row['steps'], mutations=row['mutations'], forced_mutations=row['forced_mutations'],
-				creature_id=row['id'],
+				creature_id=row['id'], symbols=symbols,
 			)
 
 		def allow_step(self):
@@ -188,41 +256,37 @@ finally:
 			self._step_tokens -= 1
 			return True
 
-		def step(self, *args, **kwargs):
-			before = getattr(self, 'active_sequence', '')
-			res = super().step(*args, **kwargs)	# raises (and is not counted) when no step took place
-			after = self.active_sequence
-			self.steps = getattr(self, 'steps', 0) + 1
-			self.mutations = getattr(self, 'mutations', 0) + sum(a != b for a, b in zip(before, after)) + abs(len(after) - len(before))
-			return res
+		def step(self, force=None):
+			before = self.last_sequence
+			super().step(None if force is None else self.to_bases(force))	# raises (and is not counted) when no step took place
+			after = self.last_sequence = self.from_bases(self.active_sequence)
+			self.steps += 1
+			self.mutations += sum(a != b for a, b in zip(before, after)) + abs(len(after) - len(before))
+			return after
 
 		def save(self):
 			"""persist last effective step sequence and counters"""
 			if self.id is not None:
-				db.save_creature_state(self.id, self.active_sequence, self.steps, self.mutations, self.forced_mutations)
+				db.save_creature_state(self.id, self.last_sequence, self.steps, self.mutations, self.forced_mutations)
 
 		def __str__(self):
 			return self.name
 
 		def __repr__(self):
-			return f"<Creature:{self.name} ({self.birth_sequence})>"
+			return f"<Creature:{self.name} ({self.from_bases(self.birth_sequence)})>"
 
 		@property
 		def dic(self):
-			try:
-				return creature_dic(
-					id=self.id, name=self.name, birthdate=self.birthdate, birthplace=self.birthplace,
-					birth_sequence=self.birth_sequence, current_sequence=self.active_sequence,
-					steps=self.steps, mutations=self.mutations, forced_mutations=self.forced_mutations,
-				)
-			except ValueError:
-				pass # TODO exception handling can be removed once FHR83KXZ is cleared
+			return creature_dic(
+				id=self.id, name=self.name, birthdate=self.birthdate, birthplace=self.birthplace,
+				birth_sequence=self.from_bases(self.birth_sequence), current_sequence=self.last_sequence,
+				steps=self.steps, mutations=self.mutations, forced_mutations=self.forced_mutations,
+			)
 
 
 """
 	ACCOUNTS AND CREATURES
 """
-import db
 from sqlite3 import IntegrityError
 from datetime import date
 
@@ -237,18 +301,34 @@ MAX_CREATURES_LIMIT = 100	# upper bound the admin can grant
 live_creatures = {}
 
 def live_creature(row):
+	"""living creatures only: building a Sequence takes resources from the environment"""
+	assert row['died_at'] is None, f"creature {row['name']!r} is dead"
 	creature = live_creatures.get(row['id'])
 	if creature is None:
-		creature = live_creatures[row['id']] = Creature.from_row(row)
+		creature = live_creatures[row['id']] = Creature.from_row(row, db.get_user(row['user_id'])['charset'])
 	return creature
 
+def creature_view(row):
+	"""a creature row as sent to the browser: the live state if alive, the stored one if dead"""
+	return creature_dic(**dict(row)) if row['died_at'] is not None else live_creature(row).dic
+
 def user_creatures(user_id):
-	return [live_creature(row) for row in db.list_creatures(user_id)]
+	"""the user's living creatures, as dicts"""
+	return [creature_view(row) for row in db.list_creatures(user_id)]
 
 def user_creature(user_id, name):
-	"""one of the user's own creatures, by name ; None if the user doesn't own it"""
+	"""one of the user's own living creatures, by name ; None if the user doesn't own it, False if it is dead"""
 	row = db.get_creature(user_id, name)
-	return live_creature(row) if row else None
+	if row is None:
+		return None
+	return live_creature(row) if row['died_at'] is None else False
+
+def kill(creature, cause):
+	"""a creature died: persist its last state and death, and let go of its live object"""
+	creature.save()
+	db.kill_creature(creature.id, cause)
+	live_creatures.pop(creature.id, None)
+	# TODO/NOTE put corpse resources back into the environment? (see mitosis.chose_environmental)
 
 def current_account(cookies=None):
 	"""user row for the request's (or websocket's) session cookie, or None"""
@@ -257,7 +337,7 @@ def current_account(cookies=None):
 	return db.session_user(cookies.get(SESSION_COOKIE))
 
 def current_user(start=False):
-	"""session user as a dict (creatures as .dic), or None"""
+	"""session user as a dict (creatures as dicts, see creature_view), or None"""
 	account = current_account()
 
 	if not account:
@@ -266,7 +346,7 @@ def current_user(start=False):
 	if start is True:
 		cprint(f"{account['username']} joined the game!",'green')
 
-	return {**dict(account), 'creatures': [c.dic for c in user_creatures(account['id'])]}
+	return {**dict(account), 'creatures': user_creatures(account['id'])}
 
 def is_logged_in():
 	return current_account() is not None
@@ -394,6 +474,8 @@ async def play_autogol():
 		'play.html',
 		has_creatures=bool(user['creatures']),
 		max_creatures=user['max_creatures'],
+		can_destroy=bool(user['can_destroy']),
+		charset=user['charset'],
 		genome_len_min=GENOME_LEN_MIN,
 		genome_len_max=GENOME_LEN_MAX,
 		default_genome_len=min(max(STR_LEN, GENOME_LEN_MIN), GENOME_LEN_MAX),
@@ -484,6 +566,7 @@ async def admin_create_user():
 	username = (form.get('username') or '').strip()
 	password = form.get('password') or ''
 	is_admin = form.get('is_admin') == 'on'
+	can_destroy = form.get('can_destroy') == 'on'
 	try:
 		max_creatures = int(form.get('max_creatures', ''))
 	except ValueError:
@@ -497,7 +580,7 @@ async def admin_create_user():
 		await flash(f"Creature limit must be between 0 and {MAX_CREATURES_LIMIT}.", 'error')
 	else:
 		try:
-			db.create_user(username, password, max_creatures, is_admin)
+			db.create_user(username, password, max_creatures, is_admin, can_destroy)
 		except IntegrityError:
 			await flash(f"Username {username!r} is already taken.", 'error')
 		else:
@@ -541,6 +624,40 @@ async def api_creatures():
 	return jsonify( user.get("creatures", []) )
 
 
+@app.route("/api/creatures/sematary")
+async def api_creatures_sematary():
+	"""the user's deceased creatures (read-only, for analysis), most recent death first"""
+	account = current_account()
+
+	if not account:
+		return jsonify({"error": "not authenticated"}), 403
+
+	return jsonify([creature_dic(**dict(row)) for row in db.list_deceased(account['id'])])
+
+
+async def requested_creature_name():
+	data = await request.get_json(silent=True)
+	return str(data.get("name") or "") if isinstance(data, dict) else ""
+
+
+@app.route("/api/creatures/destroy", methods=["POST"])
+async def api_creatures_destroy():
+	"""delete a deceased creature for good ; only for accounts allowed to"""
+	account = current_account()
+
+	if not account:
+		return jsonify({"error": "not authenticated"}), 403
+	if not account['can_destroy']:
+		return jsonify({"error": "this account may not destroy creatures"}), 403
+
+	name = await requested_creature_name()
+	if db.destroy_creature(account['id'], name) is None:
+		return jsonify({"error": f"no deceased creature named {name!r}"}), 404
+
+	cprint(f"{account['username']!r} destroyed the corpse of {name!r}", 'white')
+	return jsonify({"status": "ok"})
+
+
 @app.route("/api/creatures/create", methods=["POST"])
 async def api_creatures_create():
 	account = current_account()
@@ -576,7 +693,7 @@ async def create_creature_from_request(owner, max_creatures, created_by=None):
 	if genome_len is None or not GENOME_LEN_MIN <= genome_len <= GENOME_LEN_MAX:
 		return jsonify({"error": f"genome length must be between {GENOME_LEN_MIN} and {GENOME_LEN_MAX}"}), 400
 
-	birth_sequence = ''.join([choice(CHAR_SET) for _ in range(genome_len)])
+	birth_sequence = ''.join([choice(owner['charset']) for _ in range(genome_len)])
 	try:
 		row = db.create_creature(owner['id'], max_creatures, name, birthdate, birthplace, birth_sequence)
 	except IntegrityError:
@@ -610,7 +727,8 @@ async def api_admin_user_creatures(user_id):
 	return jsonify({
 		"username": user['username'],
 		"max_creatures": user['max_creatures'],
-		"creatures": [creature_dic(**dict(row)) for row in db.list_creatures(user_id)],
+		"creature_count": db.count_creatures(user_id),	# the deceased don't count towards max_creatures
+		"creatures": [creature_dic(**dict(row)) for row in db.list_creatures(user_id, include_deceased=True)],
 	})
 
 
@@ -664,6 +782,39 @@ async def api_creatures_activate():
 
 from custom_exceptions import MutationImpossible, StasisAchieved, ForcedMutation
 
+async def step_creature(account, creature, sequence):
+	"""one step requested over the websocket ; replies on it"""
+	try:
+		try:
+			creature.step(sequence)
+
+		except ForcedMutation as e:
+			creature.forced_mutations += e.count
+			cprint(f"User {account['username']!r} requested and got {e.count} custom mutations!", 'magenta')	# TODO
+
+	except MutationImpossible as e:
+		# the details (position, missing, weights) stay server-side: console and q log only
+		if q is not None:
+			try:	# debugging must never break the game (the death below must still be recorded)
+				q.q(e, vars(e), creature.name, creature.last_sequence)
+			except Exception as qe:
+				cprint(f"q failed: {qe!r}", 'yellow')
+		kill(creature, 'lack of resources')
+		cprint(f"{account['username']!r}'s creature {creature.name!r} died (lack of resources) "
+			f"at link {e.position}, missing {e.missing}, weights {e.weights}", 'red')
+		await websocket.send(json_dumps({
+			'type': 'creature_died',
+			'message': e.human_readable(),	# player-facing text: the creature's name only
+			**creature_dic(**dict(db.get_creature(account['id'], creature.name))),
+		}))
+	except StasisAchieved as e:
+		# TODO add support for this condition in JS!
+		await websocket.send(e.human_readable())
+	else:
+		creature.save()
+		await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
+
+
 @app.websocket('/ws')
 async def ws_play():
 	# only logged-in users may connect (the websocket is refused otherwise)
@@ -697,33 +848,27 @@ async def ws_play():
 				cprint(f"step refused: {account['username']!r} does not own creature {msg.get('name')!r}", 'red')
 				await websocket.send(json_dumps({'type': 'not_owned', 'name': msg.get('name')}))
 				continue
+			if creature is False:
+				await websocket.send(json_dumps({'type': 'dead', 'name': msg.get('name')}))
+				continue
 
 			if not creature.allow_step():
 				await websocket.send(json_dumps({'type': 'rate_limited', 'name': creature.name}))
 				continue
 
+			# a failing step must not take the connection (and the player's other creatures) down with it
 			try:
-				try:
-					creature.step(data)
-
-				except ForcedMutation as e:
-					creature.forced_mutations += e.count
-					cprint(f"User {account['username']!r} requested and got {e.count} custom mutations!", 'magenta')	# TODO
-
-			except MutationImpossible as e:
-				await websocket.send(e.human_readable())
-				# TODO actually kill creature (and release resources?) ref: FHR83KXZ
-			except ValueError:
-				pass # TODO exception handling can be removed once FHR83KXZ is cleared
-			except StasisAchieved as e:
-				# TODO add support for this condition in JS!
-				await websocket.send(e.human_readable())
-			else:
-				creature.save()
-				await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
+				await step_creature(account, creature, data)
+			except Exception as e:
+				ref = debug_exception(e, where='step', user=account['username'], creature=creature.name,
+					creature_state=vars(creature), requested_sequence=data)
+				# the live object may be half-stepped: reload it from its last saved state next time
+				live_creatures.pop(creature.id, None)
+				# no exception details client-side: only a reference to the server log
+				await websocket.send(json_dumps({'type': 'step_error', 'name': creature.name, 'ref': ref}))
 
 	except Exception as e:
-		print(f"Connection closed: {e}")
+		debug_exception(e, where='websocket')
 	finally:
 		connected_clients.discard(websocket._get_current_object())
 
@@ -735,7 +880,7 @@ def cli_create_admin(username):
 	if len(password) < 8 or password != getpass("Repeat password: "):
 		raise SystemExit("passwords differ or are shorter than 8 characters")
 	try:
-		db.create_user(username, password, max_creatures=MAX_CREATURES_LIMIT, is_admin=True)
+		db.create_user(username, password, max_creatures=MAX_CREATURES_LIMIT, is_admin=True, can_destroy=True)
 	except IntegrityError:
 		raise SystemExit(f"username {username!r} is already taken")
 	print(f"admin account {username!r} created in {db.DB_PATH}")

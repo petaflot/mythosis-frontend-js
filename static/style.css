@@ -199,8 +199,23 @@ button.active {
 
 /* health monitor */
 div.health {
+	position: relative;	/* anchors .deceased-label */
 	width: 10em;
 	background-color: #ff3300;
+}
+
+/* replaces the health bar of a deceased creature: laid over the bar, so its size never changes */
+div.health .deceased-label {
+	display: none;
+	position: absolute;
+	inset: 0;
+	align-items: center;
+	justify-content: center;
+	font-size: .8em;
+	line-height: 1;
+	white-space: nowrap;
+	overflow: hidden;
+	color: #f55;
 }
 
 div#health_ok {
@@ -422,4 +437,91 @@ button:disabled:hover {
 #adminCreateCreature summary {
 	cursor: pointer;
 	margin-bottom: .5em;
+}
+
+/* deceased creatures */
+#semataryDialog .dialog-content {
+	width: 800px;
+	max-width: 95vw;
+}
+
+#semataryList {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.creature-badge {
+	font-size: .7em;
+	font-weight: normal;
+	padding: 0 .4em;
+	border: 1px solid #c33;
+	color: #f55;
+	vertical-align: middle;
+	white-space: nowrap;
+}
+
+.creature-entry.dead,
+.creature-card.dead {
+	color: #888;
+	border-color: #633;
+	background: repeating-linear-gradient(-45deg, transparent 0 12px, rgba(255,0,0,.04) 12px 24px);
+}
+
+.creature-entry.dead .creature-icon,
+.creature-card.dead .creature-icon {
+	filter: grayscale(1) brightness(.6);
+}
+
+table.infobox tr.death td {
+	color: #f55;
+}
+
+.corpse-actions {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	margin-top: 8px;
+}
+
+/* the loaded creature is deceased: matrix and header greyed out, steps disabled (see script.js) */
+body.creature-dead #matrix {
+	filter: grayscale(1);
+	opacity: .55;
+}
+
+body.creature-dead .matrix-line.editable-line {
+	background-color: rgba(128,128,128,.2);
+}
+
+body.creature-dead #creatureNameLabel {
+	color: #888;
+	text-decoration: line-through;
+	text-decoration-color: #c33;
+}
+
+body.creature-dead div.health {
+	background-color: #111;
+	box-shadow: inset 0 0 0 1px #c33;	/* drawn inside: no size change */
+}
+
+body.creature-dead div#health_ok {
+	visibility: hidden;	/* still sets the bar's height */
+}
+
+body.creature-dead div.health .deceased-label {
+	display: flex;
+}
+
+.mythic-event {
+	margin: .2em .5em;
+	font-size: .85em;
+}
+
+.mythic-event.death {
+	color: #f55;
+}
+
+.admin-table tr.dead td {
+	color: #888;
 }
