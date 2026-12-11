@@ -114,3 +114,184 @@ div.infobox.viz-box {
 	border: 0;
 	background: #000;	/* same as the frame page and the matrix */
 }
+
+/*
+ * the sidebar never grows past the page: its boxes shrink (down to their title bar) and their bodies scroll ;
+ * the god mode box takes the room left, its resource table scrolls
+ */
+#sidebar {
+	overflow: hidden;
+}
+
+#sidebar > div.infobox {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.infobox {
+	min-height: 0;	/* class selectors only: the viz box keeps its own minimum */
+}
+
+#sidebar_3 {
+	flex: 1 1 0;	/* the events box (height: 100%) only takes the room left, shared with the god mode box */
+}
+
+#sidebar > div.infobox > .infobox-title {
+	flex-shrink: 0;
+}
+
+#sidebar > div.infobox > .infobox-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+#sidebar > div.infobox.viz-box > .infobox-body {
+	overflow: hidden;	/* the frame fills it */
+}
+
+div.infobox.collapsed {
+	flex: 0 0 auto !important;
+}
+
+/* time charts (see static/timechart.js) */
+.chart-controls {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: .3em;
+	padding: .2em .25em .2em 0;
+	font-size: .85em;
+}
+
+.chart-controls button {
+	padding: 1px 8px;
+	font-family: inherit;
+}
+
+.chart-controls input {
+	width: 4.5em;
+	background: #111;
+	color: #0f0;
+	border: 1px solid #0f0;
+	font-family: inherit;
+}
+
+.chart {
+	position: relative;
+	flex-shrink: 0;
+	margin-right: .25em;
+	cursor: crosshair;
+	touch-action: none;	/* pointer events for panning */
+}
+
+.chart.dragging {
+	cursor: grabbing;
+}
+
+.chart canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	background: #000;
+}
+
+.env-chart {
+	height: 150px;
+}
+
+.god-chart {
+	height: 200px;
+}
+
+.chart-tooltip {
+	position: absolute;
+	pointer-events: none;
+	background: #111e;
+	border: 1px solid #0f0;
+	padding: 2px 6px;
+	font-size: .75em;
+	white-space: nowrap;
+}
+
+.chart-tooltip .strong {
+	color: #fff;
+}
+
+.chart-swatch {
+	display: inline-block;
+	width: .8em;
+	height: .8em;
+	vertical-align: middle;
+}
+
+/* god mode: resource history and free resource edits (see static/god.js) */
+div.infobox.god-box {
+	flex: 1 1 0;	/* the room the other boxes leave */
+	min-height: 12em !important;	/* graph and a few rows ; not when collapsed (see .collapsed) */
+}
+
+div.infobox.god-box.collapsed {
+	min-height: 0 !important;
+}
+
+#sidebar > div.infobox.god-box > .infobox-body {
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;	/* only once the table can shrink no more */
+}
+
+.god-table-wrap {
+	flex: 1 1 auto;
+	min-height: 4em;
+	overflow-y: auto;
+	margin-bottom: .3em;
+}
+
+table.god-resources {
+	width: calc(100% - .25em);
+	border-collapse: collapse;
+	font-size: .85em;
+}
+
+table.god-resources th {
+	position: sticky;	/* stays on top of the scrolling rows */
+	top: 0;
+	background: #222;
+	text-align: left;
+	font-weight: normal;
+	color: #090;
+	white-space: nowrap;
+}
+
+table.god-resources td {
+	padding: 1px 4px;
+}
+
+table.god-resources tbody tr:hover {
+	background: #0f01;
+}
+
+table.god-resources td.god-count {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+/* − / + columns: as narrow as their button */
+table.god-resources .god-btn {
+	width: 1px;
+	padding: 1px 1px;
+}
+
+table.god-resources .god-btn button {
+	padding: 0 4px;
+	font-family: inherit;
+	line-height: 1.1;
+}
+
+/* last, to win over the display of the bodies above */
+#sidebar > div.infobox.collapsed > .infobox-body {
+	display: none;
+}

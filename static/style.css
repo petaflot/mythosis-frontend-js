@@ -596,7 +596,7 @@ body.creature-dead div.health .deceased-label {
 	width: 5em;
 }
 
-/* admin: sortable tables (see admin.js) */
+/* sortable tables (see sortable.js) */
 th.sort-header {
 	cursor: pointer;
 	user-select: none;

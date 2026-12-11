@@ -15,7 +15,7 @@ Requires Python 3.10+.
 ```sh
 pip install quart termcolor prettyprinter pendulum
 PYTHONPATH=.. python serve.py create-admin USERNAME   # first run only: asks for a password
-PYTHONPATH=.. python serve.py                         # http://localhost:5000
+PYTHONPATH=.. python serve.py                         # http://localhost:5000 ; --port N, --host ADDR, --help
 ```
 
 Player accounts are created by an admin at `/admin`, each with a fixed maximum number of creatures.

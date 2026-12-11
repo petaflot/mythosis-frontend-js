@@ -138,6 +138,74 @@ local_environment = Environment(resources_list, resource_count)
 from datetime import datetime
 ENV_UPDATE_TS = datetime.now()
 
+
+"""
+	RESOURCE HISTORY (god mode only): the count of every resource over time, sampled at each
+	broadcast tick and after each god edit. In memory, like the environment itself: a restart clears it.
+"""
+from collections import deque
+from time import time
+RESOURCE_HISTORY_MAX = int(environ.get("MYTHOSIS_RESOURCE_HISTORY_MAX", 24*60*60 // 5))	# samples kept (default: a day of 5 s ticks)
+GOD_ADJUST_MAX = 1000	# resources added or removed per request
+
+class ResourceHistory:
+	"""(timestamp, [count of each resource, in resources_list order]) samples, oldest first"""
+	def __init__(self, environment, maxlen=RESOURCE_HISTORY_MAX):
+		self.environment = environment
+		self.samples = deque(maxlen=maxlen)
+
+	def record(self):
+		env = self.environment
+		self.samples.append((round(time(), 3), [env.resource_count.get(res, 0) for res in env.resources_list]))
+
+	def since(self, ts=None):
+		"""samples strictly after ts (all of them if ts is None)"""
+		if ts is None:
+			return list(self.samples)
+		# newest first: incremental requests usually only want the last few samples
+		out = []
+		for sample in reversed(self.samples):
+			if sample[0] <= ts:
+				break
+			out.append(sample)
+		out.reverse()
+		return out
+
+resource_history = ResourceHistory(local_environment)
+
+def sample_stats(counts):
+	"""min, max, mean and stdev of one sample's counts, like Environment.stats (sample stdev ; 0 below 2 resources)"""
+	from statistics import mean, stdev
+	if not counts:
+		return None
+	return [min(counts), max(counts), round(mean(counts), 2), round(stdev(counts), 2) if len(counts) > 1 else 0]
+
+# resource names: resource i is the element of atomic number i+1 (see mendeleiev.py) ; past its table, the number alone
+try:
+	from mendeleiev import element_names
+	ELEMENTS = element_names()
+except ImportError as e:	# mendeleiev.py needs periodictable
+	cprint(f"Info: resources named by atomic number only ({e})", 'white')
+	ELEMENTS = {}
+
+def resource_label(index):
+	"""{"z": atomic number, "symbol": ..., "name": ...} ; symbol and name are None past the table"""
+	z = index + 1
+	symbol, name = ELEMENTS.get(z, (None, None))
+	return {"z": z, "symbol": symbol, "name": name.capitalize() if name else None}
+
+def god_adjust(resource_index, delta):
+	"""
+		add (delta > 0) or remove (delta < 0) resources from the environment, free of charge ;
+		a count never goes below 0: returns the change actually applied
+	"""
+	env = local_environment
+	res = env.resources_list[resource_index]
+	before = env.resource_count.get(res, 0)
+	env.resource_count[res] = max(0, before + delta)
+	resource_history.record()
+	return env.resource_count[res] - before
+
 MITOSIS_BASES = db.BASES	# the bases Sequence and the DB work with ; a charset gives the owner's bases in these roles (see db.py)
 
 try:
@@ -386,7 +454,6 @@ connected_clients = set()
 	refused without even checking the password until the oldest failure is out of the window.
 	In memory: a restart clears it (single process, like live_creatures).
 """
-from collections import deque
 LOGIN_MAX_FAILURES = int(environ.get("MYTHOSIS_LOGIN_MAX_FAILURES", 5))
 LOGIN_FAILURE_WINDOW = int(environ.get("MYTHOSIS_LOGIN_FAILURE_WINDOW", 15*60))
 login_failures = {}	# casefolded username (usernames are COLLATE NOCASE) -> deque of monotonic() failure times
@@ -432,6 +499,7 @@ async def broadcast():
 	dead = set()
 
 	while True:
+		resource_history.record()	# god mode graph ; never broadcast
 		message = json_dumps( local_environment.stats() )
 
 		for client in connected_clients:
@@ -548,6 +616,7 @@ async def play_autogol():
 		max_creatures=user['max_creatures'],
 		can_destroy=bool(user['can_destroy']),
 		can_slaughter=bool(user['can_slaughter']),
+		is_god=bool(user['is_god']),
 		charset=user['charset'],
 		genome_len_min=GENOME_LEN_MIN,
 		genome_len_max=GENOME_LEN_MAX,
@@ -641,6 +710,7 @@ async def admin_create_user():
 	is_admin = form.get('is_admin') == 'on'
 	can_destroy = form.get('can_destroy') == 'on'
 	can_slaughter = form.get('can_slaughter') == 'on'
+	is_god = form.get('is_god') == 'on'
 	charset = (form.get('charset') or '').strip() or None	# blank: random bases
 	try:
 		max_creatures = int(form.get('max_creatures', ''))
@@ -657,7 +727,7 @@ async def admin_create_user():
 		await flash(f"Invalid bases {charset!r}: {error}.", 'error')
 	else:
 		try:
-			db.create_user(username, password, max_creatures, is_admin, can_destroy, can_slaughter, charset)
+			db.create_user(username, password, max_creatures, is_admin, can_destroy, can_slaughter, charset, is_god)
 		except IntegrityError:
 			await flash(f"Username {username!r} is already taken.", 'error')
 		else:
@@ -683,9 +753,12 @@ async def admin_set_permission(user_id):
 		await flash(f"Unknown permission {permission!r}.", 'error')
 	else:
 		db.set_permission(user_id, permission, value)
-		what = permission.removeprefix('can_')
 		cprint(f"{current_account()['username']!r} set {permission}={value} for {user['username']!r}", 'yellow')
-		await flash(f"{user['username']!r} {'may now' if value else 'may no longer'} {what} creatures.", 'ok')
+		if permission == 'is_god':
+			await flash(f"God mode {'enabled' if value else 'disabled'} for {user['username']!r} ; a play page they have open must be reloaded.", 'ok')
+		else:
+			what = permission.removeprefix('can_')
+			await flash(f"{user['username']!r} {'may now' if value else 'may no longer'} {what} creatures.", 'ok')
 
 	return redirect(url_for('admin_page'))
 
@@ -749,6 +822,74 @@ async def api_bucket_fill():
 	local_environment.bucket_fill(user, what, count)
 	return jsonify({"status": "ok"})
 	
+
+def god_account():
+	"""the session's account if god mode is enabled for it, else None (admin or not: the two are independent)"""
+	account = current_account()
+	return account if account and account['is_god'] else None
+
+
+@app.route("/api/environment/history")
+async def api_environment_history():
+	"""
+		min, max, mean and stdev of the resource counts over time (any player ; the counts of each resource are god mode only)
+		?since=TIMESTAMP gives only the newer samples ; {"history": [[timestamp, min, max, mean, stdev], ...]}
+	"""
+	if not current_account():
+		return jsonify({"error": "not authenticated"}), 403
+
+	since = request.args.get('since')
+	try:
+		since = float(since) if since is not None else None
+	except ValueError:
+		return jsonify({"error": "'since' must be a timestamp"}), 400
+
+	return jsonify({"history": [[ts, *stats] for ts, counts in resource_history.since(since) if (stats := sample_stats(counts))]})
+
+
+@app.route("/api/god/resources", methods=["GET"])
+async def api_god_resources():
+	"""
+		history of every resource's count (god mode only) ; ?since=TIMESTAMP gives only the newer samples
+		{"resources": [names], "now": [current counts], "history": [[timestamp, [counts]], ...]}
+	"""
+	if not god_account():
+		return jsonify({"error": "forbidden"}), 403
+
+	since = request.args.get('since')
+	try:
+		since = float(since) if since is not None else None
+	except ValueError:
+		return jsonify({"error": "'since' must be a timestamp"}), 400
+
+	env = local_environment
+	return jsonify({
+		"resources": [resource_label(i) for i in range(len(env.resources_list))],
+		"now": [env.resource_count.get(res, 0) for res in env.resources_list],
+		"history": resource_history.since(since),
+	})
+
+
+@app.route("/api/god/resources", methods=["POST"])
+async def api_god_adjust_resources():
+	"""add or remove resources of one type, free of charge (god mode only) ; {"resource": index, "delta": +/-n}"""
+	god = god_account()
+	if not god:
+		return jsonify({"error": "forbidden"}), 403
+
+	data = await request.get_json(silent=True)
+	index = data.get('resource') if isinstance(data, dict) else None
+	delta = data.get('delta') if isinstance(data, dict) else None
+	if type(index) is not int or not 0 <= index < len(local_environment.resources_list):	# not bool
+		return jsonify({"error": "'resource' must be the index of one of the environment's resources"}), 400
+	if type(delta) is not int or delta == 0 or abs(delta) > GOD_ADJUST_MAX:
+		return jsonify({"error": f"'delta' must be a non-zero integer between -{GOD_ADJUST_MAX} and {GOD_ADJUST_MAX}"}), 400
+
+	applied = god_adjust(index, delta)
+	res = local_environment.resources_list[index]
+	cprint(f"{god['username']!r} (god mode) {'added' if delta > 0 else 'removed'} {abs(applied)} x {res} (asked {delta:+d})", 'magenta')
+	return jsonify({"status": "ok", "applied": applied, "count": local_environment.resource_count[res]})
+
 
 @app.route("/api/creatures")
 async def api_creatures():
@@ -1092,15 +1233,38 @@ def cli_create_admin(username):
 	print(f"admin account {username!r} created in {db.DB_PATH}")
 
 
+def port_number(value):
+	"""argparse type: a TCP port"""
+	try:
+		port = int(value)
+	except ValueError:
+		port = 0
+	if not 1 <= port <= 65535:
+		raise argparse.ArgumentTypeError(f"{value!r} is not a port number (1-65535)")
+	return port
+
+
+def parse_args():
+	parser = argparse.ArgumentParser(description="Mythosis game server",
+		usage="%(prog)s [-h] [--host HOST] [-p PORT] [create-admin USERNAME]")
+	parser.add_argument('--host', default='0.0.0.0', help="address to listen on (default: %(default)s, all interfaces)")
+	parser.add_argument('-p', '--port', type=port_number, default=5000, help="port to listen on (default: %(default)s)")
+	commands = parser.add_subparsers(dest='command', metavar='COMMAND', help="without one: run the server")
+	create_admin = commands.add_parser('create-admin', help="bootstrap an admin account (password asked on the terminal)",
+		description="Create an admin account ; the password is asked on the terminal.")
+	create_admin.add_argument('username', metavar='USERNAME')
+	return parser.parse_args()
+
+
 if __name__ == '__main__':
-	from sys import argv
-	if len(argv) == 3 and argv[1] == 'create-admin':
-		cli_create_admin(argv[2])
-	elif len(argv) == 1:
+	import argparse
+	args = parse_args()
+	if args.command == 'create-admin':
+		cli_create_admin(args.username)
+	else:
 		if not SECURE_COOKIES:
 			cprint("Warning: MYTHOSIS_INSECURE_COOKIES is set: session cookies are sent over plain HTTP", 'yellow')
 		if not db.admin_exists():
+			from sys import argv
 			cprint(f"Info: no admin account yet ; create one with: python {argv[0]} create-admin USERNAME", 'yellow')
-		app.run(host='0.0.0.0', port=5000)
-	else:
-		raise SystemExit(f"usage: {argv[0]} [create-admin USERNAME]")
+		app.run(host=args.host, port=args.port)

@@ -2,3 +2,4 @@ quart
 termcolor
 prettyprinter
 pendulum
+periodictable

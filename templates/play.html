@@ -34,14 +34,58 @@
 				<h1 class="infobox">Environment statistics</h1>
 				<div id="env_update">HH:MM:SS</div>
 			</div>
-			<div class="infobox-body" id="envBody">
-				<table class="infobox">
-					<tr><td>Resources <small>min / max</small></td><th>n/c</th></tr>
-					<tr><td>Resources <small>avg (stdev) median</small></td><th>n/c</th></tr>
-					<tr><td>Bucket value</td><th>n/c ₿</th></tr>
-				</table>
+			<div class="infobox-body">
+				<div id="envBody">	<!-- rewritten by script.js at each broadcast -->
+					<table class="infobox">
+						<tr><td>Resources <small>min / max</small></td><th>n/c</th></tr>
+						<tr><td>Resources <small>avg (stdev) median</small></td><th>n/c</th></tr>
+						<tr><td>Bucket value</td><th>n/c ₿</th></tr>
+					</table>
+				</div>
+				<!-- min / max / avg over time, avg ± stdev dimmed ; see static/env_chart.js -->
+				<div class="chart-controls">
+					<span role="group" aria-label="Y axis">
+						<button id="envLinearBtn" title="Linear y axis">linear</button>
+						<button id="envExpBtn" title="Exponential (logarithmic) y axis: each gridline is 10x the one below">exponential</button>
+					</span>
+					<button id="envResetZoomBtn" title="Show the whole history and follow new samples (or double-click the graph)">reset zoom</button>
+				</div>
+				<div class="chart env-chart" id="envChart" title="Wheel: zoom in time ; drag: pan ; double-click: reset">
+					<canvas id="envCanvas"></canvas>
+					<div id="envTooltip" class="chart-tooltip" hidden></div>
+				</div>
+				<p id="envChartError" class="form-error" role="alert"></p>
 			</div>
 		</div>
+		{% if is_god %}
+		<!-- god mode only (the server refuses the data to everyone else) ; see static/god.js -->
+		<div class="infobox god-box" id="sidebar_god">
+			<div class="infobox-title">
+				<h1 class="infobox">Resource history <small>(god mode)</small></h1>
+			</div>
+			<div class="infobox-body god-body">
+				<div class="chart-controls">
+					<span role="group" aria-label="Y axis">
+						<button id="godLinearBtn" title="Linear y axis">linear</button>
+						<button id="godExpBtn" title="Exponential (logarithmic) y axis: each gridline is 10x the one below">exponential</button>
+					</span>
+					<button id="godResetZoomBtn" title="Show the whole history and follow new samples (or double-click the graph)">reset zoom</button>
+				</div>
+				<div class="chart god-chart" id="godChart" title="Wheel: zoom in time ; drag: pan ; double-click: reset">
+					<canvas id="godCanvas"></canvas>
+					<div id="godTooltip" class="chart-tooltip" hidden></div>
+				</div>
+				<p id="godError" class="form-error" role="alert"></p>
+				<div class="chart-controls">
+					<label title="How many resources the − and + buttons remove or add (1 to 1000)">amount
+						<input type="number" id="godAmount" min="1" max="1000" value="1"></label>
+				</div>
+				<div class="god-table-wrap">	<!-- scrolls ; the box never grows past the sidebar -->
+					<table class="god-resources" id="godResources"></table>
+				</div>
+			</div>
+		</div>
+		{% endif %}
 		<div class="infobox viz-box" id="sidebar_2" style="height: 600px;"> <!-- see static/visualizations.js -->
 			<div class="infobox-title"><h1 class="infobox">Custom visualization</h1></div>
 			<div class="infobox-body viz-body">
@@ -132,5 +176,11 @@
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 <script src="{{ url_for('static', filename='visualizations.js') }}"></script>
+<script src="{{ url_for('static', filename='timechart.js') }}"></script>
+<script src="{{ url_for('static', filename='env_chart.js') }}"></script>
+{% if is_god %}
+<script src="{{ url_for('static', filename='sortable.js') }}"></script>
+<script src="{{ url_for('static', filename='god.js') }}"></script>
+{% endif %}
 <!--script src="{{ url_for('static', filename='extras.js') }}"></script-->
 {% endblock %}

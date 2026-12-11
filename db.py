@@ -1,0 +1,356 @@
+#!/usr/bin/env python
+# vim: noet ts=4 number
+"""
+	SQLite persistence: user accounts, login sessions and creatures.
+
+	Creatures are stored with their birth parameters, birth sequence, last effective
+	step sequence and lifetime counters ; the mutation history is not kept.
+
+	Sequences are stored packed and independent of the owner's charset (see pack) ;
+	this module takes and gives them in BASES (A, C, G, T), the translation to the
+	owner's symbols is up to serve.py.
+"""
+
+import sqlite3
+import hashlib
+import hmac
+import secrets
+import string
+from os import environ, path
+from datetime import datetime, timedelta, timezone
+
+DB_PATH = environ.get("MYTHOSIS_DB", path.join(path.dirname(path.abspath(__file__)), "mythosis.db"))
+
+SESSION_TTL_REMEMBER = timedelta(days=30)
+SESSION_TTL_DEFAULT = timedelta(days=1)
+
+"""
+	A charset is the 4 bases of a user's creatures, in the roles of A, C, G, T:
+	[0]–[3] and [1]–[2] pair up (like A–T and C–G), [0],[2] are alike (purines) and so are [1],[3].
+	The default is the Silicic Nucleic Acid of index.html: Q–S and R–T pair up.
+"""
+DEFAULT_CHARSET = 'QRTS'
+
+"""
+	PACKED SEQUENCES: 2 bits per base, its index in BASES ; 4 bases per byte, little-endian:
+	base i is in byte i//4, bits 2*(i%4) and up, so the unused bits (when the length is not
+	a multiple of 4) are the high bits of the last (most significant) byte, and are 0.
+	The length is stored apart (birth_len, genome_len).
+"""
+BASES = 'ACGT'
+_BASE_INDEX = {b: i for i, b in enumerate(BASES)}
+
+def pack(seq):
+	"""BASES string -> bytes ; ValueError on any other symbol"""
+	out = bytearray((len(seq) + 3) // 4)
+	for i, b in enumerate(seq):
+		try:
+			out[i >> 2] |= _BASE_INDEX[b] << ((i & 3) * 2)
+		except KeyError:
+			raise ValueError(f"symbol {b!r} at {i} is not one of {BASES!r}") from None
+	return bytes(out)
+
+def unpack(blob, length):
+	"""bytes (see pack) and the number of bases -> BASES string"""
+	if len(blob) != (length + 3) // 4:
+		raise ValueError(f"{len(blob)} bytes cannot hold exactly {length} bases")
+	return ''.join(BASES[(blob[i >> 2] >> ((i & 3) * 2)) & 3] for i in range(length))
+
+def random_charset():
+	"""4 distinct random bases, for a new account"""
+	from random import choice
+
+	return ''.join(secrets.SystemRandom().sample(
+		choice([
+			'ｦｧｨｩｪｫｬｭｮｯｰｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ',
+			'АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзиклмнопрстуфхцчшщъыьэюя',
+			'⢀⠠⢠⠐⢐⠰⢰⠈⢈⠨⢨⠘⢘⠸⢸⡀⣀⡠⣠⡐⣐⡰⣰⡈⣈⡨⣨⡘⡸⣘⣸⠄⢄⠤⢤⠔⢔⠴⢴⠌⢌⠬⢬⠜⢜⠼⢼⡄⣄⡤⣤⡔⣔⡴⣴⡌⣌⡬⣬⡜⣜⡼⣼⠂⢂⠢⢢⠒⢒⠲⢲⠊⢊⠪⢪⠚⢚⠺⢺⡂⣂⡢⣢⡒⣒⡲⣲⡊⣊⡪⣪⡚⣚⡺⣺⠆⢆⠦⢦⠖⢖⠶⢶⠎⢎⠮⢮⠞⢞⠾⢾⡆⣆⡦⣦⡖⣖⡶⣶⡎⣎⡮⣮⡞⣞⡾⣾⠁⢁⠡⢡⠑⢑⠱⠉⢉⠩⢩⠙⢙⠹⢱⢹⡁⣁⡡⣡⡑⣑⡱⣱⡉⣉⡩⣩⡙⣙⡹⣹⠅⢅⠥⢥⠕⢕⠵⢵⠍⢍⠭⢭⠝⢝⠽⢽⡅⣅⡥⣥⡕⣕⡵⣵⡍⣍⡭⣭⡝⣝⡽⣽⠃⢃⠣⢣⠓⢓⠳⢳⠋⢋⠫⢫⠛⢛⠻⢻⡃⣃⡣⣣⡓⣓⡳⣳⡋⣋⡫⣫⡛⣛⡻⣻⠇⢇⠧⢧⠗⢗⠷⢷⠏⢏⠯⢯⠟⢟⠿⢿⡇⣇⡧⣧⡗⣗⡷⣷⡏⣏⡯⣯⡟⣟⡿⣿',
+			'αβγδεζηθικλμνξοπρστυφχψωςΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ',
+			'',
+			string.ascii_uppercase,
+		]),	4))
+
+def charset_error(charset):
+	"""why charset is not a valid set of bases (a message), or None if it is"""
+	if not isinstance(charset, str) or len(charset) != 4:
+		return "bases must be exactly 4 characters"
+	if len(set(charset)) != 4:
+		return "bases must be 4 distinct characters"
+	if any(ch.isspace() or not ch.isprintable() for ch in charset):
+		return "bases must be visible characters (no spaces)"
+	return None
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+	id				INTEGER PRIMARY KEY,
+	username		TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	password_hash	TEXT NOT NULL,
+	is_admin		INTEGER NOT NULL DEFAULT 0,
+	max_creatures	INTEGER NOT NULL DEFAULT 1,
+	can_destroy		INTEGER NOT NULL DEFAULT 0,	-- may destroy (delete for good) dead creatures
+	can_slaughter	INTEGER NOT NULL DEFAULT 0,	-- may kill own living creatures (they go to the Sematary)
+	is_god			INTEGER NOT NULL DEFAULT 0,	-- god mode (independent of is_admin): resource history, free resource edits
+	charset			TEXT NOT NULL DEFAULT 'QRTS',	-- bases of the user's creatures, see DEFAULT_CHARSET
+	created_at		TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+	token_hash		TEXT PRIMARY KEY,
+	user_id			INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	created_at		TEXT NOT NULL,
+	expires_at		TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS creatures (
+	id					INTEGER PRIMARY KEY,
+	user_id				INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name				TEXT NOT NULL,
+	birthdate			TEXT NOT NULL,
+	birthplace			TEXT NOT NULL,
+	birth_sequence		BLOB NOT NULL,	-- packed, see pack()
+	birth_len			INTEGER NOT NULL,	-- bases in birth_sequence
+	current_sequence	BLOB NOT NULL,	-- last effective step, packed
+	genome_len			INTEGER NOT NULL,	-- bases in current_sequence
+	steps				INTEGER NOT NULL DEFAULT 0,
+	mutations			INTEGER NOT NULL DEFAULT 0,	-- total pairs changed by steps
+	forced_mutations	INTEGER NOT NULL DEFAULT 0,
+	created_at			TEXT NOT NULL,
+	died_at				TEXT,	-- NULL while alive ; deceased creatures are in the Sematary
+	death_cause			TEXT,
+	UNIQUE (user_id, name)
+);
+"""
+
+_conn = None
+
+def _migrate(c):
+	"""bring databases created by older versions up to SCHEMA"""
+	columns = {row['name'] for row in c.execute("PRAGMA table_info(creatures)")}
+	for name, decl in (
+		('mutations', "INTEGER NOT NULL DEFAULT 0"),
+		('died_at', "TEXT"),
+		('death_cause', "TEXT"),
+	):
+		if name not in columns:
+			c.execute(f"ALTER TABLE creatures ADD COLUMN {name} {decl}")
+	if 'buried_at' in columns:	# burying was a separate step: the deceased now go straight to the Sematary
+		c.execute("ALTER TABLE creatures DROP COLUMN buried_at")
+	user_columns = {row['name'] for row in c.execute("PRAGMA table_info(users)")}
+	if 'can_destroy' not in user_columns:
+		# accounts created before this setting existed keep the ability to clear their corpses
+		c.execute("ALTER TABLE users ADD COLUMN can_destroy INTEGER NOT NULL DEFAULT 0")
+		c.execute("UPDATE users SET can_destroy = 1")
+	if 'can_slaughter' not in user_columns:
+		c.execute("ALTER TABLE users ADD COLUMN can_slaughter INTEGER NOT NULL DEFAULT 0")
+	if 'is_god' not in user_columns:
+		c.execute("ALTER TABLE users ADD COLUMN is_god INTEGER NOT NULL DEFAULT 0")
+	if 'charset' not in user_columns:
+		c.execute(f"ALTER TABLE users ADD COLUMN charset TEXT NOT NULL DEFAULT '{DEFAULT_CHARSET}'")
+	# NOTE creatures stored as text (before packed sequences) are not converted: start from a new database
+	c.commit()
+
+def _now():
+	return datetime.now(timezone.utc)
+
+def conn():
+	"""module-wide connection ; Quart runs on a single event loop thread"""
+	global _conn
+	if _conn is None:
+		_conn = sqlite3.connect(DB_PATH)
+		_conn.row_factory = sqlite3.Row
+		_conn.execute("PRAGMA foreign_keys = ON")
+		_conn.executescript(SCHEMA)
+		_migrate(_conn)
+	return _conn
+
+
+"""
+	PASSWORDS
+"""
+def hash_password(password):
+	salt = secrets.token_bytes(16)
+	n, r, p = 2**14, 8, 1
+	digest = hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=32)
+	return f"scrypt${n}${r}${p}${salt.hex()}${digest.hex()}"
+
+def check_password(password, stored):
+	try:
+		algo, n, r, p, salt, digest = stored.split('$')
+		if algo != 'scrypt':
+			return False
+		computed = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), dklen=len(digest)//2)
+	except (ValueError, TypeError):
+		return False
+	return hmac.compare_digest(computed.hex(), digest)
+
+
+"""
+	USERS
+"""
+def create_user(username, password, max_creatures=1, is_admin=False, can_destroy=False, can_slaughter=False, charset=None, is_god=False):
+	"""returns the new user id ; raises sqlite3.IntegrityError if the username is taken ; charset=None: random"""
+	with conn() as c:
+		cur = c.execute(
+			"INSERT INTO users (username, password_hash, is_admin, max_creatures, can_destroy, can_slaughter, is_god, charset, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			(username, hash_password(password), int(bool(is_admin)), int(max_creatures), int(bool(can_destroy)), int(bool(can_slaughter)),
+				int(bool(is_god)), charset or random_charset(), _now().isoformat()),
+		)
+		return cur.lastrowid
+
+def get_user(user_id):
+	return conn().execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+def get_user_by_name(username):
+	return conn().execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+
+def authenticate(username, password):
+	"""user row if the credentials are valid, else None"""
+	user = get_user_by_name(username)
+	if user is None:
+		check_password(password, hash_password('timing'))	# similar work whether or not the user exists
+		return None
+	return user if check_password(password, user['password_hash']) else None
+
+def list_users():
+	return conn().execute("""
+		SELECT u.*, COUNT(c.id) AS creature_count
+		FROM users u LEFT JOIN creatures c ON c.user_id = u.id AND c.died_at IS NULL
+		GROUP BY u.id ORDER BY u.username
+	""").fetchall()
+
+PERMISSIONS = ('can_destroy', 'can_slaughter', 'is_god')	# per-account settings an admin can change
+
+def set_permission(user_id, permission, value):
+	"""permission: one of PERMISSIONS"""
+	if permission not in PERMISSIONS:
+		raise ValueError(f"unknown permission {permission!r}")
+	with conn() as c:
+		c.execute(f"UPDATE users SET {permission} = ? WHERE id = ?", (int(bool(value)), user_id))
+
+def set_charset(user_id, charset):
+	"""give an account other bases ; stored genomes don't depend on them"""
+	with conn() as c:
+		c.execute("UPDATE users SET charset = ? WHERE id = ?", (charset, user_id))
+
+def admin_exists():
+	return conn().execute("SELECT 1 FROM users WHERE is_admin = 1 LIMIT 1").fetchone() is not None
+
+
+"""
+	SESSIONS (the cookie holds the token, the DB only its hash)
+"""
+def _token_hash(token):
+	return hashlib.sha256(token.encode()).hexdigest()
+
+def create_session(user_id, remember=False):
+	token = secrets.token_urlsafe(32)
+	now = _now()
+	expires = now + (SESSION_TTL_REMEMBER if remember else SESSION_TTL_DEFAULT)
+	with conn() as c:
+		c.execute("DELETE FROM sessions WHERE expires_at < ?", (now.isoformat(),))
+		c.execute(
+			"INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+			(_token_hash(token), user_id, now.isoformat(), expires.isoformat()),
+		)
+	return token
+
+def session_user(token):
+	"""user row for a valid, unexpired session token, else None"""
+	if not token:
+		return None
+	return conn().execute("""
+		SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.token_hash = ? AND s.expires_at > ?
+	""", (_token_hash(token), _now().isoformat())).fetchone()
+
+def delete_session(token):
+	if token:
+		with conn() as c:
+			c.execute("DELETE FROM sessions WHERE token_hash = ?", (_token_hash(token),))
+
+
+"""
+	CREATURES
+
+	A creature is alive or deceased (died_at set). The deceased go straight to the
+	Sematary, where they stay for analysis until destroyed ; they do not count
+	towards the owner's max_creatures.
+"""
+COUNTED = "died_at IS NULL"	# creatures that count towards max_creatures
+
+# creature rows come with their owner's username and charset
+_CREATURES = "SELECT c.*, u.username AS owner, u.charset AS charset FROM creatures c JOIN users u ON u.id = c.user_id"
+
+def _creature(row):
+	"""a creature row as a dict, its sequences unpacked (BASES) ; None stays None"""
+	if row is None:
+		return None
+	creature = dict(row)
+	creature['birth_sequence'] = unpack(creature['birth_sequence'], creature.pop('birth_len'))
+	creature['current_sequence'] = unpack(creature['current_sequence'], creature.pop('genome_len'))
+	return creature
+
+def _creatures(rows):
+	return [_creature(row) for row in rows]
+
+def count_creatures(user_id):
+	return conn().execute(f"SELECT COUNT(*) FROM creatures WHERE user_id = ? AND {COUNTED}", (user_id,)).fetchone()[0]
+
+def list_creatures(user_id, include_deceased=False):
+	"""the user's living creatures (and the deceased too, if asked)"""
+	where = "" if include_deceased else f"AND c.{COUNTED}"
+	return _creatures(conn().execute(f"{_CREATURES} WHERE c.user_id = ? {where} ORDER BY c.id", (user_id,)))
+
+def list_deceased(user_id):
+	"""the user's Sematary, most recent death first"""
+	return _creatures(conn().execute(f"{_CREATURES} WHERE c.user_id = ? AND c.died_at IS NOT NULL ORDER BY c.died_at DESC, c.id DESC", (user_id,)))
+
+def get_creature(user_id, name):
+	"""one of the user's creatures by name, or None"""
+	return _creature(conn().execute(f"{_CREATURES} WHERE c.user_id = ? AND c.name = ?", (user_id, name)).fetchone())
+
+def list_all_creatures():
+	"""every creature"""
+	return _creatures(conn().execute(f"{_CREATURES} ORDER BY u.username, c.id"))
+
+def create_creature(user_id, max_creatures, name, birthdate, birthplace, birth_sequence):
+	"""
+		birth_sequence in BASES ; returns the new creature, or None when the user already has max_creatures
+		(max_creatures=None: no limit, for admins) ;
+		raises sqlite3.IntegrityError if the name is already used by this user
+	"""
+	packed = pack(birth_sequence)
+	with conn() as c:
+		if max_creatures is not None and c.execute(f"SELECT COUNT(*) FROM creatures WHERE user_id = ? AND {COUNTED}", (user_id,)).fetchone()[0] >= max_creatures:
+			return None
+		cur = c.execute("""
+			INSERT INTO creatures (user_id, name, birthdate, birthplace, birth_sequence, birth_len, current_sequence, genome_len, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		""", (user_id, name, birthdate, birthplace, packed, len(birth_sequence), packed, len(birth_sequence), _now().isoformat()))
+		return _creature(c.execute(f"{_CREATURES} WHERE c.id = ?", (cur.lastrowid,)).fetchone())
+
+def save_creature_state(creature_id, current_sequence, steps, mutations, forced_mutations):
+	"""current_sequence in BASES"""
+	with conn() as c:
+		c.execute("""
+			UPDATE creatures SET current_sequence = ?, genome_len = ?, steps = ?, mutations = ?, forced_mutations = ?
+			WHERE id = ?
+		""", (pack(current_sequence), len(current_sequence), steps, mutations, forced_mutations, creature_id))
+
+def kill_creature(creature_id, cause):
+	"""a living creature died: it goes to the Sematary ; returns False if it already was there"""
+	with conn() as c:
+		cur = c.execute(
+			"UPDATE creatures SET died_at = ?, death_cause = ? WHERE id = ? AND died_at IS NULL",
+			(_now().isoformat(), cause, creature_id),
+		)
+		return cur.rowcount == 1
+
+def destroy_creature(user_id, name):
+	"""delete one of the user's deceased creatures ; returns its id, or None"""
+	with conn() as c:
+		row = c.execute("SELECT id FROM creatures WHERE user_id = ? AND name = ? AND died_at IS NOT NULL", (user_id, name)).fetchone()
+		if row is None:
+			return None
+		c.execute("DELETE FROM creatures WHERE id = ?", (row['id'],))
+		return row['id']

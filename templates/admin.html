@@ -36,6 +36,10 @@
 			<input type="checkbox" name="is_admin">
 			Administrator
 		</label>
+		<label class="checkbox">
+			<input type="checkbox" name="is_god">
+			God mode <small>(resource history graph, free resource edits ; independent of Administrator)</small>
+		</label>
 		<button type="submit">Create account</button>
 	</form>
 </div>
@@ -45,7 +49,7 @@
 <!-- sortable tables: click a header (again to reverse) ; ties keep the previous order, so sorts chain (see admin.js) -->
 <table class="admin-table sortable" id="usersTable">
 	<thead>
-		<tr><th>Username</th><th>Role</th><th>Creatures <small>(living)</small></th><th>May destroy</th><th>May slaughter</th><th>Bases</th><th>Created (UTC)</th><th class="nosort"></th></tr>
+		<tr><th>Username</th><th>Role</th><th>Creatures <small>(living)</small></th><th>May destroy</th><th>May slaughter</th><th>God mode</th><th>Bases</th><th>Created (UTC)</th><th class="nosort"></th></tr>
 	</thead>
 	<tbody>
 	{% for user in users %}
@@ -53,7 +57,7 @@
 			<td>{{ user['username'] }}</td>
 			<td>{{ 'admin' if user['is_admin'] else 'player' }}</td>
 			<td data-sort="{{ user['creature_count'] }}">{{ user['creature_count'] }} / {{ user['max_creatures'] }}</td>
-			{% for permission, label in [('can_destroy', 'May destroy deceased creatures'), ('can_slaughter', 'May slaughter own living creatures')] %}
+			{% for permission, label in [('can_destroy', 'May destroy deceased creatures'), ('can_slaughter', 'May slaughter own living creatures'), ('is_god', 'God mode: resource history graph, free resource edits')] %}
 			<td data-sort="{{ user[permission] }}">
 				<form method="post" action="/admin/users/{{ user['id'] }}/permissions" class="toggle-form">
 					<input type="hidden" name="permission" value="{{ permission }}">
@@ -157,5 +161,6 @@
 	const CREATURES = {{ creatures|tojson }};	// the creatures table, in server order (rows carry their index)
 </script>
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>
+<script src="{{ url_for('static', filename='sortable.js') }}"></script>
 <script src="{{ url_for('static', filename='admin.js') }}"></script>
 {% endblock %}
