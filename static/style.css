@@ -232,25 +232,33 @@ div#health_ok {
 	overflow: hidden;
 }
 
+/* quotes: centered in the page, text centered inside ; the reference is right-aligned and recedes */
 div.quote {
-	border: solid 1px #00bb00;
-	background-color: #082200;
-	width: 900px;
-	padding: .7em;
-	margin: .5em;
-	/* TODO horizontal center in body/parent */
+	border: solid 1px #2a6a2a;
+	background-color: #071a07;
+	max-width: 900px;
+	padding: .7em 1.2em;
+	margin: 1.5em auto;
+	box-sizing: border-box;
+	text-align: center;
+	box-shadow: 0 0 12px rgba(0, 255, 0, .08);
 }
 
 div.quote_text {
 	font-size: 1.1em;
-	width: 100%;
-	padding: .7em;
+	padding: .5em 0;
+	color: var(--text-strong);
+	font-style: italic;
 }
 
 div.quote_ref {
-	width: 100%;
 	font-size: .8em;
-	align: right; /* TODO fix alignment */
+	text-align: right;
+	color: #4f7a4f;	/* close to the quote's background */
+}
+
+div.quote_ref::before {
+	content: '— ';
 }
 
 /* common header (all pages, see templates/base.html) */
@@ -309,9 +317,50 @@ div.quote_ref {
 	white-space: nowrap;
 }
 
-/* content pages */
+/* content pages: soft phosphor text, brighter as headings go up (h1 > h2 > h3 > body text) */
+:root {
+	--h1: #66ff66;
+	--h2: #5ce35c;
+	--h3: #7acc7a;
+	--h4: #8cbf8c;
+	--text-strong: #b4e4c4;
+	--text: #90c870;
+	--link: #4fd6a0;
+	--link-visited: #5fa88a;
+	--link-hover: #b0ffd8;
+}
+
 .content {
 	padding: 0 1em 1em 1em;
+	color: var(--text);
+	line-height: 1.5;
+}
+
+.content h1 { color: var(--h1); text-shadow: 0 0 6px rgba(102, 255, 102, .35); }
+.content h2 { color: var(--h2); text-shadow: 0 0 4px rgba(92, 227, 92, .25); }
+.content h3 { color: var(--h3); }
+.content h4, .content h5, .content h6 { color: var(--h4); }
+
+.content em,
+.content strong,
+.content b {
+	color: var(--text-strong);
+}
+
+.content a:not(.button) {
+	color: var(--link);
+	text-decoration: underline dotted;
+	text-underline-offset: .2em;
+}
+
+.content a:not(.button):visited {
+	color: var(--link-visited);
+}
+
+.content a:not(.button):hover,
+.content a:not(.button):focus-visible {
+	color: var(--link-hover);
+	text-decoration-style: solid;
 }
 
 .card {

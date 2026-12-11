@@ -1,2 +1,4 @@
 - working environment
 - private game lobbies
+- circular genome
+- multi-chromosomes
