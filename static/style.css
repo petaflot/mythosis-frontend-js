@@ -100,6 +100,14 @@ button.active {
 	box-sizing: border-box;
 }
 
+.menu-dropdown form {	/* logout is a POST */
+	margin: 0;
+}
+
+.menu-dropdown button {
+	font: inherit;	/* look like the links next to it */
+}
+
 .menu-dropdown button:hover,
 
 .menu-dropdown a:hover {

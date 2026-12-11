@@ -205,6 +205,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 			return;
 		}
 
+		if(data.type === 'sequence_too_long'){
+			console.warn(`step refused by server: sequence longer than ${data.max} pairs`, data.name);
+			return;
+		}
+
 		if(data.type === 'rate_limited'){
 			console.debug("step refused by server (rate limit):", data.name);
 			return;

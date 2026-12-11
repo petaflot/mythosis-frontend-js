@@ -34,6 +34,10 @@ Accounts, login sessions and creatures are stored in SQLite (`mythosis.db` next 
 
 Set `MYTHOSIS_GAME_SECRET_KEY` to a fixed value so that flash messages survive restarts (a random key is generated otherwise). Logins survive restarts either way.
 
+Session cookies are marked `Secure`: browsers only send them over HTTPS, or to `http://localhost`. To test over plain HTTP from another machine, set `MYTHOSIS_INSECURE_COOKIES=1` (never in production).
+
+Failed logins are limited per username: after `MYTHOSIS_LOGIN_MAX_FAILURES` (5) failures within `MYTHOSIS_LOGIN_FAILURE_WINDOW` seconds (900), that username is refused until the oldest failure is out of the window.
+
 ## Layout
 
 - `serve.py`: Quart app with the page routes, the JSON API (`/api/creatures…`, `/api/bucket`), the step websocket (`/ws`) and the 5-second environment stats broadcast

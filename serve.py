@@ -60,6 +60,11 @@ import db
 DUMMY_DEATH_RATE = float(environ.get("MYTHOSIS_DUMMY_DEATH_RATE", 0.01))	# dummy Sequence only: chance to die at each step
 app = Quart(__name__)
 app.secret_key = environ.get("MYTHOSIS_GAME_SECRET_KEY", secrets.token_hex(STR_LEN))
+# cookies are only sent over HTTPS (browsers also accept them from http://localhost) ;
+# set MYTHOSIS_INSECURE_COOKIES=1 to test over plain HTTP from another machine
+SECURE_COOKIES = environ.get("MYTHOSIS_INSECURE_COOKIES", "") not in ("1", "true", "yes")
+app.config['SESSION_COOKIE_SECURE'] = SECURE_COOKIES	# Quart's own cookie (flash messages)
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 try:
 	from mitosis import resources_list
@@ -375,6 +380,42 @@ async def inject_account():
 # for broadcast messages
 connected_clients = set()
 
+"""
+	LOGIN RATE LIMITING, per username (whether or not the account exists, so that it tells nothing about it):
+	at most LOGIN_MAX_FAILURES failed attempts in LOGIN_FAILURE_WINDOW seconds ; past that, attempts are
+	refused without even checking the password until the oldest failure is out of the window.
+	In memory: a restart clears it (single process, like live_creatures).
+"""
+from collections import deque
+LOGIN_MAX_FAILURES = int(environ.get("MYTHOSIS_LOGIN_MAX_FAILURES", 5))
+LOGIN_FAILURE_WINDOW = int(environ.get("MYTHOSIS_LOGIN_FAILURE_WINDOW", 15*60))
+login_failures = {}	# casefolded username (usernames are COLLATE NOCASE) -> deque of monotonic() failure times
+
+def _login_key(username):
+	return username.casefold()
+
+def login_retry_after(username):
+	"""seconds before username may try to log in again, 0 if it may now"""
+	failures = login_failures.get(_login_key(username))
+	if not failures:
+		return 0
+	now = monotonic()
+	while failures and now - failures[0] >= LOGIN_FAILURE_WINDOW:
+		failures.popleft()
+	if len(failures) < LOGIN_MAX_FAILURES:
+		return 0
+	return int(LOGIN_FAILURE_WINDOW - (now - failures[0])) + 1
+
+def login_failed(username):
+	now = monotonic()
+	if len(login_failures) > 10000:	# keep memory bounded: forget usernames with no recent failure
+		for key in [k for k, f in login_failures.items() if not f or now - f[-1] >= LOGIN_FAILURE_WINDOW]:
+			del login_failures[key]
+	login_failures.setdefault(_login_key(username), deque(maxlen=LOGIN_MAX_FAILURES)).append(now)
+
+def login_succeeded(username):
+	login_failures.pop(_login_key(username), None)
+
 try:
 	from meta_login import login_validator	# external credential check ; the account must still exist in the DB
 except ImportError:
@@ -386,6 +427,7 @@ except ImportError:
 """
 from asyncio import sleep as asleep, create_task, CancelledError
 from json import dumps as json_dumps, loads as json_loads
+from urllib.parse import urlparse
 async def broadcast():
 	dead = set()
 
@@ -445,15 +487,25 @@ async def login_post():
 	password = form.get('password') or ''
 	remember = form.get('remember') == 'on'
 
+	# checked first: a locked-out username costs no password hashing either
+	if (retry_after := login_retry_after(username)):
+		cprint(f"login refused for {username=}: too many failed attempts", 'red')
+		response = await make_response(await render_template('login.html',
+			error=f"Too many failed attempts: try again in {(retry_after + 59) // 60} minute(s)", username=username), 429)
+		response.headers['Retry-After'] = str(retry_after)
+		return response
+
 	if login_validator is not None:
 		user = db.get_user_by_name(username) if login_validator(username, password) else None
 	else:
 		user = db.authenticate(username, password)
 
 	if not user:
+		login_failed(username)
 		cprint(f"login failed for {username=}", 'red')
 		return await render_template('login.html', error="Invalid username or password", username=username), 401
 
+	login_succeeded(username)
 	# plain form POST + redirect (not fetch), so that browsers' password managers offer to save the login
 	token = db.create_session(user['id'], remember)
 	response = redirect(url_for('play_autogol'), 303)
@@ -461,13 +513,20 @@ async def login_post():
 		SESSION_COOKIE,
 		token,
 		httponly=True,
+		secure=SECURE_COOKIES,
 		samesite='Lax',	# not sent with cross-site POSTs (CSRF)
 		max_age=int(db.SESSION_TTL_REMEMBER.total_seconds()) if remember else None
 	)
 	return response
 
 
-@app.route('/logout')
+@app.route('/logout', methods=['GET'])
+async def logout_get():
+	"""old links and bookmarks: logging out takes a POST (SameSite cookies keep other sites from sending one)"""
+	return redirect(url_for('play_autogol') if is_logged_in() else url_for('login_pre'))
+
+
+@app.route('/logout', methods=['POST'])
 async def logout():
 	db.delete_session(request.cookies.get(SESSION_COOKIE))
 
@@ -664,7 +723,10 @@ async def api_user_stats():
 	"""show statistics about a user"""
 	# TODO show user stats
 
-@app.route("/api/bucket")
+BUCKET_FILL_KINDS = ('one', 'mix', 'all')	# see Environment.bucket_fill
+BUCKET_FILL_MAX = 1000	# elements per request: bucket_fill loops count times, on the event loop
+
+@app.route("/api/bucket", methods=["POST"])
 async def api_bucket_fill():
 	user = current_user()
 
@@ -673,11 +735,19 @@ async def api_bucket_fill():
 	# TODO ensure transaction for user is processed!
 	# TODO log total count in a safe place (in case of crash)
 
-	data = await request.get_json()
-	try:
-		local_environment.bucket_fill( user, data['what'], data['count'] )
-	except KeyError:
-		return jsonify({"error": "invalid request"}), 401
+	# validated here, Environment.bucket_fill trusts its arguments (a count <= 0 loops forever)
+	data = await request.get_json(silent=True)
+	what = data.get('what') if isinstance(data, dict) else None
+	count = data.get('count') if isinstance(data, dict) else None
+	if what not in BUCKET_FILL_KINDS:
+		return jsonify({"error": f"'what' must be one of {', '.join(BUCKET_FILL_KINDS)}"}), 400
+	if type(count) is not int or not 1 <= count <= BUCKET_FILL_MAX:	# not bool, not float
+		return jsonify({"error": f"'count' must be an integer between 1 and {BUCKET_FILL_MAX}"}), 400
+	if not local_environment.resources_list:
+		return jsonify({"error": "this environment has no resources"}), 503
+
+	local_environment.bucket_fill(user, what, count)
+	return jsonify({"status": "ok"})
 	
 
 @app.route("/api/creatures")
@@ -935,11 +1005,18 @@ async def step_creature(account, creature, sequence):
 		await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
 
 
+
 @app.websocket('/ws')
 async def ws_play():
 	# only logged-in users may connect (the websocket is refused otherwise)
 	if not current_account(websocket.cookies):
 		cprint(f"websocket refused: not logged in", 'red')
+		return
+	# browsers send the session cookie along with websockets opened by other sites' pages (cross-site websocket
+	# hijacking): only accept our own pages ; clients that send no Origin are not browsers, they have no cookie to abuse
+	origin = websocket.headers.get('Origin')
+	if origin and urlparse(origin).netloc != websocket.host:
+		cprint(f"websocket refused: foreign origin {origin!r}", 'red')
 		return
 
 	connected_clients.add(websocket._get_current_object())
@@ -964,6 +1041,9 @@ async def ws_play():
 				continue
 			creature = user_creature(account['id'], msg.get('name'))
 			data = msg.get('sequence')
+			if data is not None and not isinstance(data, str):
+				cprint(f"malformed step request: sequence is a {type(data).__name__}", 'red')
+				continue
 			if creature is None:
 				cprint(f"step refused: {account['username']!r} does not own creature {msg.get('name')!r}", 'red')
 				await websocket.send(json_dumps({'type': 'not_owned', 'name': msg.get('name')}))
@@ -974,6 +1054,12 @@ async def ws_play():
 
 			if not creature.allow_step():
 				await websocket.send(json_dumps({'type': 'rate_limited', 'name': creature.name}))
+				continue
+
+			# a forced sequence may differ in length (pairs added/removed), within reason: it is translated and compared pair by pair
+			if data is not None and len(data) > len(creature.last_sequence):
+				cprint(f"step refused: {account['username']!r} sent {len(data)} pairs for {creature.name!r}", 'red')
+				await websocket.send(json_dumps({'type': 'sequence_too_long', 'name': creature.name, 'max': len(creature.last_sequence)}))
 				continue
 
 			# a failing step must not take the connection (and the player's other creatures) down with it
@@ -1011,6 +1097,8 @@ if __name__ == '__main__':
 	if len(argv) == 3 and argv[1] == 'create-admin':
 		cli_create_admin(argv[2])
 	elif len(argv) == 1:
+		if not SECURE_COOKIES:
+			cprint("Warning: MYTHOSIS_INSECURE_COOKIES is set: session cookies are sent over plain HTTP", 'yellow')
 		if not db.admin_exists():
 			cprint(f"Info: no admin account yet ; create one with: python {argv[0]} create-admin USERNAME", 'yellow')
 		app.run(host='0.0.0.0', port=5000)

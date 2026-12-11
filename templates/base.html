@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}Mythosis{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}page{% endblock %}">
+
+<div id="header">
+	{# player actions (logged in only) ; site links are always listed on the right #}
+	{% if account %}
+	<div class="menu" id="menu">
+		<button class="menu-btn" id="menuBtn">Mythosis &#9662;</button>
+
+		<div id="menuDropdown" class="menu-dropdown">
+			{% block menu_items %}
+			<a href="/play#creatures">My Creatures</a>
+			<a href="/play#sematary">Pet Sematary</a>
+			{% endblock %}
+		</div>
+	</div>
+	{% endif %}
+
+	{% block header %}<h1>{{ self.title() }}</h1>{% endblock %}
+
+	{% macro nav_link(href, label) %}<a href="{{ href }}"{% if request.path == href %} class="current"{% endif %}>{{ label }}</a>{% endmacro %}
+	<nav class="site-nav">
+		{{ nav_link('/', 'Home') }}
+		{{ nav_link('/play', 'Play') }}
+		{{ nav_link('/rules', 'Rules') }}
+		<!--a href="/genetics">Genetics</a-->
+		{{ nav_link('/bounty', 'Feature Bounty') }}
+	</nav>
+
+	{% if account %}
+	<div class="menu menu-right account" id="accountMenu">
+		<button class="menu-btn username">{{ account['username'] }} &#9662;</button>
+
+		<div class="menu-dropdown">
+			<a href="/TODO">Edit Profile</a>
+			{% if account['is_admin'] %}<a href="/admin">Admin</a>{% endif %}
+			<form method="post" action="/logout"><button type="submit">Logout</button></form>	{# POST: other sites cannot log players out #}
+		</div>
+	</div>
+	{% else %}
+	<div class="account">{{ nav_link('/login', 'Login') }}</div>
+	{% endif %}
+</div>
+
+{% block body %}
+<div class="content">
+{% block content %}{% endblock %}
+</div>
+{% endblock %}
+
+<script src="{{ url_for('static', filename='menu.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
