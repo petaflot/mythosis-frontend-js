@@ -353,6 +353,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 	 * formatting
 	 */
 
+	// hover text of a base, as in the custom visualizations: index, and birth base if it changed
+	function baseTitle(c, birth, i){
+		return `#${i}` + (c === birth[i] ? '' : ` (birth: ${birth[i] ?? '-'})`);
+	}
+
 	function createMatrixLine(
 		line,
 		editable=false,
@@ -410,6 +415,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 
 			charSpan.textContent = c;
+			charSpan.title = baseTitle(c, birth_sequence, col);
 
 			charSpan.onclick = (e) => {
 				onCharClick( e, lineDiv, col + 2 );
@@ -516,6 +522,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			option.onclick = (e) => {
 				e.stopPropagation();
 				charSpan.textContent = c;
+				charSpan.title = baseTitle(c, activeCreature?.birth_sequence || '', Array.from(charSpan.parentNode.children).indexOf(charSpan) - 2);	// skip the '> ' prefix
 				charSpan.classList.add('edited');
 				charPopup.style.display = 'none';
 				updateEditableLineFromSpans();

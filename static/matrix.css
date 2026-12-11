@@ -96,7 +96,8 @@
 	font-weight: 700;
 }
 
-.edited {
+/* beats the black-bold rules above (more specific), whatever the line */
+.matrix-line .matrix-char.edited {
 	color: #ffaa00;
 	font-weight: 700;
 }

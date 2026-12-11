@@ -70,7 +70,19 @@ registerVisualization({
 
 `ctx.classes[i]` holds the matrix colour classes of base `i` (`black-bold`, `white-bold`, `green`, `cyan`, `bold`, `edited`), which the frame styles like the main display. It also defines `.editable` (the editable line's background) and `.dim`. `fitText(el)` gives `el` the largest font size at which it fits the box, and refits when the box is resized.
 
-Scripts run in a sandboxed iframe with no network access. They can't use the player's session or call the game API, so an uploaded script can't act on the player's behalf. Errors appear in the box. `static/visualizations/hilbert.js` is a JS port of `hilbert.py`.
+Scripts run in a sandboxed iframe with no network access. They can't use the player's session or call the game API, so an uploaded script can't act on the player's behalf. Errors appear in the box.
+
+Since the frame can't load anything, a script asks for a library with a `// @require NAME` line, and the play page inlines it in the frame before the script. Libraries are listed in `LIBRARIES` in `static/visualizations.js` and served from `static/vendor/`; they must be classic (non-module) builds that define a global. Currently:
+
+- `three`: three.js r159, the last release with a classic build (global `THREE`), used by `phyllotaxis_sphere.js`. It is not in the repo; fetch it once with:
+
+  ```sh
+  mkdir -p static/vendor
+  curl -fL -o static/vendor/three.min.js https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js
+  curl -fL -o static/vendor/three.LICENSE https://cdn.jsdelivr.net/npm/three@0.159.0/LICENSE
+  ```
+
+  r159 logs a deprecation warning about `build/three.min.js` in the browser console; it is harmless.
 
 ## Gameplay notes
 

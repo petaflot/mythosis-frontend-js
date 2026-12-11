@@ -50,7 +50,7 @@ def debug_exception(e, **context):
 			cprint(f"[{ref}] q failed: {qe!r}", 'yellow')
 	return ref
 
-DEFAULT_RESOURCE_COUNT = 7
+DEFAULT_RESOURCE_COUNT = 7*3
 MAX_STEPS_PER_SECOND = 4	# server-side cap ; matches the client's "Run" speed (250ms)
 STEP_BURST = 2			# steps allowed back-to-back, absorbs network jitter
 STR_LEN = 42
@@ -604,6 +604,29 @@ async def admin_create_user():
 		else:
 			cprint(f"account {username!r} created by {current_account()['username']!r}", 'green')
 			await flash(f"Account {username!r} created.", 'ok')
+
+	return redirect(url_for('admin_page'))
+
+
+@app.route('/admin/users/<int:user_id>/permissions', methods=['POST'])
+async def admin_set_permission(user_id):
+	"""turn one of an account's permissions (db.PERMISSIONS) on or off"""
+	if (denied := require_admin()) is not None:
+		return denied
+	user = db.get_user(user_id)
+	if not user:
+		abort(404)
+
+	form = await request.form
+	permission = form.get('permission')
+	value = form.get('value') == 'on'	# an unchecked checkbox is not sent
+	if permission not in db.PERMISSIONS:
+		await flash(f"Unknown permission {permission!r}.", 'error')
+	else:
+		db.set_permission(user_id, permission, value)
+		what = permission.removeprefix('can_')
+		cprint(f"{current_account()['username']!r} set {permission}={value} for {user['username']!r}", 'yellow')
+		await flash(f"{user['username']!r} {'may now' if value else 'may no longer'} {what} creatures.", 'ok')
 
 	return redirect(url_for('admin_page'))
 

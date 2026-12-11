@@ -538,3 +538,27 @@ body.creature-dead div.health .deceased-label {
 	font-family: monospace;
 	width: 5em;
 }
+
+/* admin: sortable tables (see admin.js) */
+th.sort-header {
+	cursor: pointer;
+	user-select: none;
+}
+
+th.sorted-asc::after {
+	content: ' ▲';
+}
+
+th.sorted-desc::after {
+	content: ' ▼';
+}
+
+.toggle-form {
+	margin: 0;
+	text-align: center;
+}
+
+#creatureDialog .dialog-content {
+	width: 700px;
+	max-width: 95vw;
+}
