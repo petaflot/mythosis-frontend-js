@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Mythosis - Hall of Fame{% endblock %}
+
+{% block content %}
+<h2>Stasis discoveries ({{ finds|length }})</h2>
+<p>
+	Each stasis sequence and the first player who found it.
+	A player's score is the number of stasis sequences they found.
+	{% if account %}Sequences are written in your bases.{% endif %}
+</p>
+
+{% if finds %}
+<!-- sortable: click a header (again to reverse) ; ties keep the previous order, so sorts chain (see sortable.js) -->
+<table class="admin-table hall-table" id="hallTable">
+	<thead>
+		<tr><th>Stasis sequence</th><th title="Bases in the stasis sequence">Genome length</th>
+			<th class="nosort">Creature</th><th>Player</th><th>Score</th><th>Found (UTC)</th></tr>
+	</thead>
+	<tbody>
+	{% for find in finds %}
+		<tr>
+			<td class="sequence" data-sort="{{ find['stasis_sequence']|length }}:{{ find['stasis_sequence'] }}">{{ find['stasis_sequence'] }}</td>
+			<td class="genome-len">{{ find['genome_len'] }}</td>
+			<td>{% if find['creature_id'] is none %}<i>destroyed</i>{% else %}<button type="button" class="creature-link" data-creature-id="{{ find['creature_id'] }}">{{ creatures[find['creature_id']]['name'] }}</button>{% endif %}</td>
+			{% if find['username'] is none %}
+			<td data-sort="~"><i>deleted account</i></td>
+			<td class="score" data-sort="-1"></td>
+			{% else %}
+			<td>{{ find['username'] }}</td>
+			<td class="score">{{ find['score'] }}</td>
+			{% endif %}
+			<td data-sort="{{ find['found_at'] }}">{{ find['found_at'] }}</td>
+		</tr>
+	{% endfor %}
+	</tbody>
+</table>
+
+<div id="hallCreatureDialog" class="dialog hidden">
+	<div class="dialog-content">
+		<div id="hallCreature"></div>
+		<div class="dialog-buttons">
+			<button id="closeHallCreatureBtn">Close</button>
+		</div>
+	</div>
+</div>
+{% else %}
+<p>No stasis found yet.</p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='sortable.js') }}"></script>
+<script src="{{ url_for('static', filename='creatures.js') }}"></script>
+<script>
+	const HALL_CREATURES = {{ creatures|tojson }};	// id -> creature, for the info popup (see creatures.js)
+	const hallTable = document.getElementById('hallTable');
+	if(hallTable){
+		makeSortable(hallTable, 'hall-sort');
+		const dialog = document.getElementById('hallCreatureDialog');
+		const body = document.getElementById('hallCreature');
+		hallTable.addEventListener('click', e => {
+			const link = e.target.closest('.creature-link');
+			const creature = link && HALL_CREATURES[link.dataset.creatureId];
+			if(creature){
+				body.replaceChildren(creatureEntry(creature));
+				dialog.classList.remove('hidden');
+			}
+		});
+		const close = () => dialog.classList.add('hidden');
+		document.getElementById('closeHallCreatureBtn').onclick = close;
+		dialog.addEventListener('click', e => { if(e.target === dialog) close(); });	// click outside the popup
+		document.addEventListener('keydown', e => { if(e.key === 'Escape') close(); });
+	}
+</script>
+{% endblock %}

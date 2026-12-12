@@ -133,6 +133,16 @@ CREATE TABLE IF NOT EXISTS stasis_discoveries (
 	found_at			TEXT NOT NULL,
 	UNIQUE (stasis_sequence, stasis_len)
 );
+
+-- every stasis sequence each creature reached (a creature in stasis may grow from its current one)
+CREATE TABLE IF NOT EXISTS creature_stasis (
+	id					INTEGER PRIMARY KEY,
+	creature_id			INTEGER NOT NULL REFERENCES creatures(id) ON DELETE CASCADE,
+	stasis_sequence		BLOB NOT NULL,	-- packed, see pack()
+	stasis_len			INTEGER NOT NULL,
+	reached_at			TEXT NOT NULL,	-- the first time
+	UNIQUE (creature_id, stasis_sequence, stasis_len)
+);
 """
 
 _conn = None
@@ -393,6 +403,22 @@ def record_stasis(stasis_sequence, user_id, creature_id, bonus):
 			c.execute("UPDATE users SET credits = credits + ? WHERE id = ?", (bonus, user_id))
 		row = c.execute("SELECT credits FROM users WHERE id = ?", (user_id,)).fetchone()
 		return {"new_stasis": new_stasis, "bonus": bonus, "credits": row['credits'] if row else None}
+
+def record_creature_stasis(creature_id, stasis_sequence):
+	"""a creature reached stasis_sequence (in BASES) ; returns True the first time it did"""
+	with conn() as c:
+		cur = c.execute("""
+			INSERT OR IGNORE INTO creature_stasis (creature_id, stasis_sequence, stasis_len, reached_at)
+			VALUES (?, ?, ?, ?)
+		""", (creature_id, pack(stasis_sequence), len(stasis_sequence), _now().isoformat()))
+		return cur.rowcount == 1
+
+def creature_reached_stasis(creature_id, sequence):
+	"""whether a creature reached stasis on sequence (in BASES)"""
+	return conn().execute(
+		"SELECT 1 FROM creature_stasis WHERE creature_id = ? AND stasis_sequence = ? AND stasis_len = ?",
+		(creature_id, pack(sequence), len(sequence)),
+	).fetchone() is not None
 
 def list_stasis_discoveries():
 	"""every stasis discovery, newest first: dicts with the stasis sequence (BASES), the finder's username

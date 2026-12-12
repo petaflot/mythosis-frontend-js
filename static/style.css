@@ -579,6 +579,20 @@ body.creature-dead div.health .deceased-label {
 	color: #f55;
 }
 
+.mythic-event.broadcast {	/* sent to every player (see broadcast_event in serve.py) */
+	color: #8ab4ff;
+}
+
+/* stasis dialog: grow choices, or OK only when an admin has to step in (see showGrowDialog) */
+#growDialog .grow-admin,
+#growDialog.admin-required .grow-choice {
+	display: none;
+}
+
+#growDialog.admin-required .grow-admin {
+	display: inline-block;
+}
+
 .admin-table tr.dead td {
 	color: #888;
 }

@@ -59,6 +59,8 @@ STR_LEN = 42
 from os import environ, path, listdir
 import db
 DUMMY_DEATH_RATE = float(environ.get("MYTHOSIS_DUMMY_DEATH_RATE", 0.01))	# dummy Sequence only: chance to die at each step
+DUMMY_STASIS_RATE = float(environ.get("MYTHOSIS_DUMMY_STASIS_RATE", 0.02))	# dummy Sequence only: share of sequences in stasis
+ADMIN_LOG = environ.get("MYTHOSIS_ADMIN_LOG", path.join(path.dirname(path.abspath(__file__)), "admin.log"))	# what needs an admin
 app = Quart(__name__)
 app.secret_key = environ.get("MYTHOSIS_GAME_SECRET_KEY", secrets.token_hex(STR_LEN))
 # cookies are only sent over HTTPS (browsers also accept them from http://localhost) ;
@@ -213,6 +215,7 @@ try:
 	from mitosis import Sequence	# works in ACGT only: Creature translates from and to the owner's charset
 except ImportError:
 	cprint("Info: using dummy Sequence", 'yellow')
+	from zlib import crc32
 	class Sequence:
 		"""like mitosis.Sequence, works in ACGT: Creature translates from and to the owner's charset"""
 		def __init__(self, birth_sequence, sleep_sequence=None, symbols=MITOSIS_BASES, environment=local_environment):
@@ -231,16 +234,19 @@ except ImportError:
 			return self._sequence
 
 		def step(self, force=None):
-			# like mitosis.Sequence: a player-edited sequence raises ForcedMutation instead of stepping
+			# like mitosis.Sequence: a player-edited sequence is applied, and raises ForcedMutation instead of stepping
 			if force is not None and force != self.active_sequence:
 				force_count = sum(a != b for a, b in zip(self.active_sequence, force)) + abs(len(force) - len(self.active_sequence))
-				if force_count:
-					raise ForcedMutation(force_count)
+				self._sequence = force
+				raise ForcedMutation(force_count)
+			# like mitosis.Sequence: whether a sequence is in stasis depends on its letters only (here, a stable hash)
+			if crc32(self._sequence.encode()) < DUMMY_STASIS_RATE * 2**32:
+				raise StasisAchieved(self._sequence, getattr(self, 'name', None))
 			if random() < DUMMY_DEATH_RATE:
 				# like mitosis.Sequence: the chain is already expanded when recombination finds no resources
 				self._half_stepped = True
 				raise MutationImpossible(self.name, position=randrange(len(self._sequence) - 1), missing=['dummy'], weights=[0.0])
-			self._sequence = ''.join([choice(self.symbols) for _ in range(len(self.birth_sequence))])
+			self._sequence = ''.join([choice(self.symbols) for _ in range(len(self._sequence))])	# same length
 			return self._sequence
 
 finally:
@@ -346,10 +352,31 @@ finally:
 				except ValueError:	# unreadable: keep the last effective step
 					pass
 				raise
+			except StasisAchieved:
+				# no step either ; the engine keeps the chain it found, which is what gets saved and grown
+				try:
+					self.last_sequence = self.active_sequence
+				except ValueError:
+					pass
+				raise
 			after = self.last_sequence = self.active_sequence
 			self.steps += 1
 			self.mutations += sum(a != b for a, b in zip(before, after)) + abs(len(after) - len(before))
 			return after
+
+		def grow(self, side):
+			"""
+				after a stasis (see grow_creature): one random base added at the 'left' or 'right' end of the sequence,
+				applied like a forced sequence but neither stepped nor counted as a forced mutation ; returns the base (owner's charset)
+			"""
+			base = choice(MITOSIS_BASES)
+			grown = base + self.last_sequence if side == 'left' else self.last_sequence + base
+			try:
+				super().step(grown)
+			except ForcedMutation:
+				pass
+			self.last_sequence = self.active_sequence
+			return self.from_bases(base)
 
 		def save(self):
 			"""persist last effective step sequence (ACGT, packed by db) and counters"""
@@ -1208,7 +1235,15 @@ async def step_creature(account, creature, sequence):
 		}))
 	except StasisAchieved as e:
 		cprint(f"{account['username']!r}'s creature {creature.name!r} reached stasis ({e.seq})", 'green')
-		reply = {'type': 'stasis', 'name': creature.name, 'message': e.human_readable()}
+		creature.save()	# the sequence the engine settled on (and a forced edit's count, if any)
+		first_time = creature.id is not None and db.record_creature_stasis(creature.id, creature.last_sequence)
+		# it must grow (see grow_creature), unless its genome is as long as allowed: an admin has to step in
+		can_grow = len(creature.last_sequence) < GENOME_LEN_MAX
+		if not can_grow and first_time:
+			admin_log(f"creature {creature.id} {creature.name!r} of {account['username']!r} reached stasis with the longest "
+				f"genome allowed ({GENOME_LEN_MAX} bases), it cannot grow: {creature.last_sequence}")
+		reply = {'type': 'stasis', 'name': creature.name, 'message': e.human_readable(),
+			'creature': creature.dic, 'can_grow': can_grow, 'admin_required': not can_grow}
 		# kept in ACGT, whatever the owner's bases ; only its first finder gets the bonus
 		try:
 			found = db.record_stasis(str(e.seq), account['id'], creature.id, STASIS_NEW_BONUS)
@@ -1223,6 +1258,53 @@ async def step_creature(account, creature, sequence):
 		creature.save()
 		await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
 
+
+
+def admin_log(text):
+	"""something an admin has to take care of: console, and a line in ADMIN_LOG"""
+	cprint(f"admin: {text}", 'red')
+	try:
+		with open(ADMIN_LOG, 'a') as f:
+			f.write(f"{datetime.now().isoformat(timespec='seconds')} {text}\n")
+	except OSError as e:
+		cprint(f"could not write to {ADMIN_LOG}: {e}", 'red')
+
+async def broadcast_event(text):
+	"""a line in every connected player's Mythic events"""
+	message = json_dumps({'type': 'mythic_event', 'text': text})
+	for client in list(connected_clients):
+		try:
+			await client.send(message)
+		except Exception as e:
+			print(f"Failed to send message to a client: {e}")
+			connected_clients.discard(client)
+
+GROW_SIDES = ('left', 'right')
+
+async def grow_creature(account, creature, side):
+	"""
+		{"name": ..., "grow": "left" | "right"} over the websocket: one random base added, only while the creature's
+		current sequence is one of its stasis sequences (recorded by step_creature) ; replies on it. Growth cannot be undone:
+		the websocket refuses forced sequences of another length
+	"""
+	if side not in GROW_SIDES:
+		cprint(f"malformed grow request: {side!r}", 'red')
+		return
+	if creature.id is None or not db.creature_reached_stasis(creature.id, creature.last_sequence):
+		reason = 'it is not in stasis'
+	elif len(creature.last_sequence) >= GENOME_LEN_MAX:
+		reason = f'its genome is already {GENOME_LEN_MAX} bases long'
+	else:
+		reason = None
+	if reason:
+		await websocket.send(json_dumps({'type': 'grow_refused', 'name': creature.name, 'reason': reason}))
+		return
+	base = creature.grow(side)
+	creature.save()
+	cprint(f"{account['username']!r}'s creature {creature.name!r} grew: {base} added on the {side} "
+		f"({len(creature.last_sequence)} bases)", 'green')
+	await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
+	await broadcast_event(f"{account['username']}'s {creature.name} grew to {len(creature.last_sequence)} bases.")
 
 
 @app.websocket('/ws')
@@ -1271,14 +1353,25 @@ async def ws_play():
 				await websocket.send(json_dumps({'type': 'dead', 'name': msg.get('name')}))
 				continue
 
+			# after a stasis: lengthen the genome (see grow_creature) ; not a step, not rate limited
+			if (side := msg.get('grow')) is not None:
+				try:
+					await grow_creature(account, creature, side)
+				except Exception as e:
+					ref = debug_exception(e, where='grow', user=account['username'], creature=creature.name,
+						creature_state=vars(creature), side=side)
+					live_creatures.pop(creature.id, None)
+					await websocket.send(json_dumps({'type': 'step_error', 'name': creature.name, 'ref': ref}))
+				continue
+
 			if not creature.allow_step():
 				await websocket.send(json_dumps({'type': 'rate_limited', 'name': creature.name}))
 				continue
 
-			# a forced sequence may differ in length (pairs added/removed), within reason: it is translated and compared pair by pair
-			if data is not None and len(data) > len(creature.last_sequence):
+			# a forced sequence has the creature's length: only growth (see grow_creature) changes it, and cannot be undone
+			if data is not None and len(data) != len(creature.last_sequence):
 				cprint(f"step refused: {account['username']!r} sent {len(data)} pairs for {creature.name!r}", 'red')
-				await websocket.send(json_dumps({'type': 'sequence_too_long', 'name': creature.name, 'max': len(creature.last_sequence)}))
+				await websocket.send(json_dumps({'type': 'wrong_length', 'name': creature.name, 'length': len(creature.last_sequence)}))
 				continue
 
 			# a failing step must not take the connection (and the player's other creatures) down with it

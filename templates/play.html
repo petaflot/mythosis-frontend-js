@@ -152,6 +152,22 @@
 	</div>
 </div>
 
+<!-- stasis: the genome must grow by one random base, at either end (see grow_creature in serve.py) ;
+	 at the longest genome allowed, an admin has to step in (OK only) -->
+<div id="growDialog" class="dialog hidden">
+	<div class="dialog-content">
+		<h2>Stasis achieved!</h2>
+
+		<p id="growText"></p>
+
+		<div class="dialog-buttons">
+			<button id="growLeftBtn" class="grow-choice">Add a base on the left</button>
+			<button id="growRightBtn" class="grow-choice">Add a base on the right</button>
+			<button id="growOkBtn" class="grow-admin">OK</button>
+		</div>
+	</div>
+</div>
+
 <!-- deceased creatures, most recent death first: kept for analysis (loaded read-only) until destroyed -->
 <div id="semataryDialog" class="dialog hidden">
 	<div class="dialog-content">

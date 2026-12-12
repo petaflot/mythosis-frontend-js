@@ -24,6 +24,17 @@
 	font-family: monospace;
 }
 
+/* the sequence a stasis settled on (see script.js) */
+.matrix-line.stasis-line {
+	background-color: rgba(70,130,255,.22);
+	box-shadow: inset 3px 0 0 #4682ff;
+	font-style: italic;
+}
+
+.matrix-line.stasis-line.editable-line {
+	background-color: rgba(70,130,255,.35);
+}
+
 #charPopup {
     position: absolute;
     display: none;

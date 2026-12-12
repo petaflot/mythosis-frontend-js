@@ -33,6 +33,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const newCreatureBtn = document.getElementById('newCreatureBtn');
 	const semataryBtn = document.getElementById('semataryBtn');
 	const semataryDialog = document.getElementById('semataryDialog');
+	const growDialog = document.getElementById('growDialog');
 	const semataryList = document.getElementById('semataryList');
 	const semataryTitle = document.getElementById('semataryTitle');
 	const closeSemataryBtn = document.getElementById('closeSemataryBtn');
@@ -189,6 +190,28 @@ document.addEventListener("DOMContentLoaded", async () => {
 				: !data.new_stasis ? ' Already found: no bonus.'
 				: ` A stasis never found before: +${data.bonus} credits (${data.credits} in all).`;
 			logEvent(`${data.name}: ${data.message}${found}`);
+			if(activeCreature && data.name === activeCreature.name){
+				stopAuto();	// walk, run and brute force
+				if(data.creature){	// the sequence the engine settled on, as a stasis line
+					Object.assign(activeCreature, data.creature);
+					addNewLine(data.creature.current_sequence, {stasis: true});
+					renderCreatureInfo();
+				}
+				if(data.admin_required){
+					logEvent(`${data.name} has the longest genome allowed: an admin has to step in.`, 'death');
+				}
+				showGrowDialog(data.name, !!data.admin_required);
+			}
+			return;
+		}
+
+		if(data.type === 'grow_refused'){
+			logEvent(`${data.name} cannot grow: ${data.reason}.`);
+			return;
+		}
+
+		if(data.type === 'mythic_event'){	// broadcast to every player (see broadcast_event in serve.py)
+			logEvent(data.text, 'broadcast');
 			return;
 		}
 
@@ -223,8 +246,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 			return;
 		}
 
-		if(data.type === 'sequence_too_long'){
-			console.warn(`step refused by server: sequence longer than ${data.max} pairs`, data.name);
+		if(data.type === 'wrong_length'){	// e.g. a line from before a growth: growth cannot be undone
+			stopAuto();
+			logEvent(`${data.name}: only sequences of ${data.length} bases can be stepped (growth cannot be undone).`);
 			return;
 		}
 
@@ -602,9 +626,33 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	/*
+	 * growth after a stasis: one random base (chosen by the server) at either end of the sequence
+	 */
+	// no way out but a choice (or OK, when an admin has to step in)
+	function showGrowDialog(name, adminRequired=false){
+		growDialog.dataset.name = name;
+		growDialog.classList.toggle('admin-required', adminRequired);
+		document.getElementById('growText').textContent = adminRequired
+			? `${name} reached stasis with the longest genome allowed: it cannot grow any further. An admin has been told and has to step in.`
+			: `${name} reached stasis and must evolve! A random base must be added at one end of its sequence.`;
+		growDialog.classList.remove('hidden');
+	}
+
+	function grow(side){
+		growDialog.classList.add('hidden');
+		if(ws.readyState === WebSocket.OPEN){
+			ws.send(JSON.stringify({name: growDialog.dataset.name, grow: side}));
+		}
+	}
+	document.getElementById('growLeftBtn').onclick = () => grow('left');
+	document.getElementById('growRightBtn').onclick = () => grow('right');
+	document.getElementById('growOkBtn').onclick = () => growDialog.classList.add('hidden');
+
+	/*
 	 * matrix history
 	 */
-	// display (brute force, see bruteReply): {sent} for the sequence sent, {reference} to colour against it instead of birth
+	// display (brute force, see bruteReply): {sent} for the sequence sent, {reference} to colour against it instead of birth ;
+	// {stasis} for the sequence a stasis settled on
 	function addNewLine(line, display={}){
 		const reference = display.reference ?? (activeCreature?.birth_sequence || '');
 		const lineDiv = createMatrixLine(
@@ -614,6 +662,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			lastRes || '',
 			{sent: !!display.sent, refLabel: display.reference === undefined ? 'birth' : 'sent'}
 		);
+		lineDiv.classList.toggle('stasis-line', !!display.stasis);
 
 		if(matrixDiv.firstChild){
 			matrixDiv.insertBefore(
@@ -822,7 +871,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		} else if(data.type === 'stasis'){
 			b.tries++;
 			stopBrute(`stasis reached with ${b.candidate}`);
-		} else if(['creature_died', 'dead', 'step_error', 'not_owned', 'sequence_too_long'].includes(data.type)){
+		} else if(['creature_died', 'dead', 'step_error', 'not_owned', 'wrong_length'].includes(data.type)){
 			stopBrute(`stopped (${data.type.replace('_', ' ')}) at ${b.candidate}`);
 		}
 	}

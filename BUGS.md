@@ -3,3 +3,5 @@
 Known side effects:
 - Resources: live_creature notes that building a creature takes resources from the environment. Each Set sequence therefore takes them again, like a server restart would.
 - Unknown source: the rebuilt creature (after a god edited a sequence) has no previous sequence. If its first step after an edit reaches stasis, it's recorded with an unknown source (50 credits).
+
+- Death: a dead creature's resources aren't returned. There's a TODO about corpses in chose_environmental.
