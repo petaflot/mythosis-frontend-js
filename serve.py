@@ -249,6 +249,10 @@ except ImportError:
 			self._sequence = ''.join([choice(self.symbols) for _ in range(len(self._sequence))])	# same length
 			return self._sequence
 
+		def dummy_combination_count(self, seq):
+			# like Creature.combination_count with mitosis: 1 for a sequence in stasis (see step), stable otherwise
+			return 1 if crc32(seq.encode()) < DUMMY_STASIS_RATE * 2**32 else 2 + crc32(seq.encode()) % 997
+
 finally:
 	def relative_mutations(birth_sequence, current_sequence):
 		"""pairs that differ between birth and the last effective step (at most the genome length)"""
@@ -368,6 +372,16 @@ finally:
 			self.steps += 1
 			self.mutations += sum(a != b for a, b in zip(before, after)) + abs(len(after) - len(before))
 			return after
+
+		def combination_count(self, seq):
+			"""
+				god mode: how many chains seq (owner's charset) can still turn into, as in mitosis' chain_summary
+				(1: stasis) ; from its letters only, like a step: nothing changes, nothing is taken from the environment
+			"""
+			bases = self.to_bases(seq)
+			if hasattr(self, 'letters_chain'):	# mitosis
+				return self.letters_chain(bases).expand_and_crunch().combination_count
+			return self.dummy_combination_count(bases)
 
 		def grow(self, side):
 			"""
@@ -924,6 +938,31 @@ async def api_god_set_sequence():
 	cprint(f"{account['username']!r} (god mode) set the sequence of {name!r}: {before} -> {sequence}"
 		f" ; engine now at {creature.from_bases(creature.active_sequence)}", 'magenta')
 	return jsonify({"status": "ok", "creature": creature.dic})
+
+
+@app.route("/api/god/creatures/combinations", methods=["POST"])
+async def api_god_combinations():
+	"""
+		god mode: {"name": ..., "sequence": in the owner's bases} -> {"count": combination count of the sequence,
+		as a string (it can exceed JavaScript's integer precision)} ; the account's living creatures only
+	"""
+	account = god_account()
+	if not account:
+		return jsonify({"error": "god mode only"}), 403
+	data = await request.get_json(silent=True)
+	if not isinstance(data, dict):
+		return jsonify({"error": "expected {name, sequence}"}), 400
+	creature = user_creature(account['id'], str(data.get("name") or ""))
+	if not creature:	# None: not theirs ; False: deceased
+		return jsonify({"error": "no such living creature"}), 404
+	sequence = data.get("sequence")
+	if not isinstance(sequence, str) or not GENOME_LEN_MIN <= len(sequence) <= GENOME_LEN_MAX:
+		return jsonify({"error": f"the sequence must have {GENOME_LEN_MIN} to {GENOME_LEN_MAX} bases"}), 400
+	try:
+		count = creature.combination_count(sequence)
+	except ValueError as e:	# bases outside the owner's charset
+		return jsonify({"error": str(e)}), 400
+	return jsonify({"count": str(count)})
 
 
 @app.route("/api/environment/history")

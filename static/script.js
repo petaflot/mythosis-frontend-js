@@ -123,6 +123,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 		creatureInfoBody.innerHTML = activeCreature ?
 			`<div class="creature-card${dead ? ' dead' : ''}">${creatureIcon(activeCreature)}<div class="creature-details">${creatureInfoTable(activeCreature)}</div></div>` : '';
+		if(IS_GOD && activeCreature && !dead){
+			addCombinationsRow();
+		}
 
 		// a deceased creature can be looked at (matrix, visualization) but not stepped nor edited
 		document.body.classList.toggle('creature-dead', dead);
@@ -135,6 +138,64 @@ document.addEventListener("DOMContentLoaded", async () => {
 			stopAuto();
 			charPopup.style.display = 'none';
 		}
+	}
+
+	/*
+	 * god mode: combination count of the editable line (as in mitosis' chain_summary ; 1 is stasis), in the infobox.
+	 * Asked once the line has stayed the same a moment (not at every step while running), and cached
+	 */
+	const COMBINATIONS_DELAY_MS = 300;
+	const combinationsCache = new Map();	// "name|sequence" -> count (string), or an error message
+	let combinationsTimer = null;
+	let combinationsShown = null;	// [name, sequence] of the editable line
+
+	function addCombinationsRow(){
+		const table = creatureInfoBody.querySelector('table.infobox');
+		if(!table){
+			return;
+		}
+		const row = table.insertRow();
+		row.className = 'god-combinations';
+		row.insertCell().innerHTML = 'Combinations <small>(editable line)</small>';
+		row.insertCell().id = 'godCombinations';
+		showCombinations();
+	}
+
+	function showCombinations(){
+		const cell = document.getElementById('godCombinations');
+		if(!cell || !combinationsShown){
+			return;
+		}
+		const [name, sequence] = combinationsShown;
+		const count = activeCreature?.name === name ? combinationsCache.get(`${name}|${sequence}`) : undefined;
+		cell.textContent = count ?? '…';
+		cell.classList.toggle('stasis', count === '1');
+		cell.title = count === '1' ? 'stasis: a single possible chain' : '';
+	}
+
+	function requestCombinations(name, sequence){
+		combinationsShown = [name, sequence];
+		showCombinations();
+		clearTimeout(combinationsTimer);
+		if(combinationsCache.has(`${name}|${sequence}`)){
+			return;
+		}
+		combinationsTimer = setTimeout(async () => {
+			let count;
+			try {
+				const resp = await fetch('/api/god/creatures/combinations', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ name, sequence }),
+				});
+				const result = await resp.json().catch(() => ({}));
+				count = resp.ok ? result.count : `n/a (${result.error || resp.status})`;
+			} catch {
+				return;	// offline: asked again next time the line changes
+			}
+			combinationsCache.set(`${name}|${sequence}`, count);
+			showCombinations();
+		}, COMBINATIONS_DELAY_MS);
 	}
 
 	function stopAuto(){
@@ -553,6 +614,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 		const lineDiv = currentEditableLine === null ? null : matrixDiv.children[currentEditableLine];
 		if(!lineDiv || !activeCreature){
 			return;
+		}
+		if(IS_GOD && !activeCreature.dead){	// the living only (see api_god_combinations)
+			requestCombinations(activeCreature.name, lineDiv.dataset.sequence);
 		}
 		document.dispatchEvent(new CustomEvent('mythosis:sequence', { detail: {
 			sequence: lineDiv.dataset.sequence,

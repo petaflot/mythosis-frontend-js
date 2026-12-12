@@ -673,3 +673,13 @@ th.sorted-desc::after {
 	width: 700px;
 	max-width: 95vw;
 }
+
+/* god mode: combination count of the editable line, 1 (stasis) highlighted (see showCombinations in script.js) */
+tr.god-combinations td {
+	color: #ffaa00;
+}
+
+tr.god-combinations td.stasis {
+	color: #8ab4ff;
+	font-weight: 700;
+}
