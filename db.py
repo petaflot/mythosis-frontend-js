@@ -5,6 +5,7 @@
 
 	Creatures are stored with their birth parameters, birth sequence, last effective
 	step sequence and lifetime counters ; the mutation history is not kept.
+	Stasis discoveries are kept: each stasis sequence and its first finder.
 
 	Sequences are stored packed and independent of the owner's charset (see pack) ;
 	this module takes and gives them in BASES (A, C, G, T), the translation to the
@@ -91,6 +92,7 @@ CREATE TABLE IF NOT EXISTS users (
 	can_slaughter	INTEGER NOT NULL DEFAULT 0,	-- may kill own living creatures (they go to the Sematary)
 	is_god			INTEGER NOT NULL DEFAULT 0,	-- god mode (independent of is_admin): resource history, free resource edits
 	charset			TEXT NOT NULL DEFAULT 'QRTS',	-- bases of the user's creatures, see DEFAULT_CHARSET
+	credits			INTEGER NOT NULL DEFAULT 0,	-- game credits (see rules.html) ; stasis discoveries earn some
 	created_at		TEXT NOT NULL
 );
 
@@ -119,6 +121,18 @@ CREATE TABLE IF NOT EXISTS creatures (
 	death_cause			TEXT,
 	UNIQUE (user_id, name)
 );
+
+-- stasis discoveries: each stasis sequence reached, and its first finder ; later finds are not recorded
+CREATE TABLE IF NOT EXISTS stasis_discoveries (
+	id					INTEGER PRIMARY KEY,
+	stasis_sequence		BLOB NOT NULL,	-- packed, see pack()
+	stasis_len			INTEGER NOT NULL,
+	user_id				INTEGER REFERENCES users(id) ON DELETE SET NULL,	-- first finder
+	creature_id			INTEGER REFERENCES creatures(id) ON DELETE SET NULL,
+	bonus				INTEGER NOT NULL DEFAULT 0,	-- credits the finder got for it
+	found_at			TEXT NOT NULL,
+	UNIQUE (stasis_sequence, stasis_len)
+);
 """
 
 _conn = None
@@ -146,6 +160,8 @@ def _migrate(c):
 		c.execute("ALTER TABLE users ADD COLUMN is_god INTEGER NOT NULL DEFAULT 0")
 	if 'charset' not in user_columns:
 		c.execute(f"ALTER TABLE users ADD COLUMN charset TEXT NOT NULL DEFAULT '{DEFAULT_CHARSET}'")
+	if 'credits' not in user_columns:
+		c.execute("ALTER TABLE users ADD COLUMN credits INTEGER NOT NULL DEFAULT 0")
 	# NOTE creatures stored as text (before packed sequences) are not converted: start from a new database
 	c.commit()
 
@@ -309,6 +325,14 @@ def get_creature(user_id, name):
 	"""one of the user's creatures by name, or None"""
 	return _creature(conn().execute(f"{_CREATURES} WHERE c.user_id = ? AND c.name = ?", (user_id, name)).fetchone())
 
+def get_creatures_by_id(ids):
+	"""{id: creature} for those of ids that still exist, whoever owns them"""
+	ids = list(set(ids))
+	if not ids:
+		return {}
+	rows = conn().execute(f"{_CREATURES} WHERE c.id IN ({','.join('?' * len(ids))})", ids)
+	return {creature['id']: creature for creature in _creatures(rows)}
+
 def list_all_creatures():
 	"""every creature"""
 	return _creatures(conn().execute(f"{_CREATURES} ORDER BY u.username, c.id"))
@@ -337,6 +361,12 @@ def save_creature_state(creature_id, current_sequence, steps, mutations, forced_
 			WHERE id = ?
 		""", (pack(current_sequence), len(current_sequence), steps, mutations, forced_mutations, creature_id))
 
+def set_creature_sequence(creature_id, current_sequence):
+	"""god mode: replace a creature's current sequence (in BASES), counters unchanged"""
+	with conn() as c:
+		c.execute("UPDATE creatures SET current_sequence = ?, genome_len = ? WHERE id = ?",
+			(pack(current_sequence), len(current_sequence), creature_id))
+
 def kill_creature(creature_id, cause):
 	"""a living creature died: it goes to the Sematary ; returns False if it already was there"""
 	with conn() as c:
@@ -345,6 +375,41 @@ def kill_creature(creature_id, cause):
 			(_now().isoformat(), cause, creature_id),
 		)
 		return cur.rowcount == 1
+
+def record_stasis(stasis_sequence, user_id, creature_id, bonus):
+	"""
+		a step reached stasis_sequence (in BASES) ; only its first finder is recorded and earns bonus.
+		Returns {"new_stasis", "bonus", "credits" (the user's balance)}
+	"""
+	with conn() as c:
+		cur = c.execute("""
+			INSERT OR IGNORE INTO stasis_discoveries (stasis_sequence, stasis_len, user_id, creature_id, bonus, found_at)
+			VALUES (?, ?, ?, ?, ?, ?)
+		""", (pack(stasis_sequence), len(stasis_sequence), user_id, creature_id, bonus, _now().isoformat()))
+		new_stasis = cur.rowcount == 1
+		if not new_stasis:
+			bonus = 0
+		elif bonus:
+			c.execute("UPDATE users SET credits = credits + ? WHERE id = ?", (bonus, user_id))
+		row = c.execute("SELECT credits FROM users WHERE id = ?", (user_id,)).fetchone()
+		return {"new_stasis": new_stasis, "bonus": bonus, "credits": row['credits'] if row else None}
+
+def list_stasis_discoveries():
+	"""every stasis discovery, newest first: dicts with the stasis sequence (BASES), the finder's username
+	(None once the account is gone), their score (stasis sequences found, in all), the creature and found_at"""
+	rows = conn().execute("""
+		SELECT s.*, u.username,
+			(SELECT COUNT(*) FROM stasis_discoveries s2 WHERE s2.user_id = s.user_id) AS score
+		FROM stasis_discoveries s LEFT JOIN users u ON u.id = s.user_id
+		ORDER BY s.found_at DESC, s.id DESC
+	""").fetchall()
+	return [{
+		"stasis_sequence": unpack(row['stasis_sequence'], row['stasis_len']),
+		"username": row['username'],
+		"creature_id": row['creature_id'],	# None once the creature is destroyed
+		"score": row['score'] if row['username'] is not None else None,
+		"found_at": row['found_at'],
+	} for row in rows]
 
 def destroy_creature(user_id, name):
 	"""delete one of the user's deceased creatures ; returns its id, or None"""

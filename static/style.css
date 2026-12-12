@@ -596,6 +596,46 @@ body.creature-dead div.health .deceased-label {
 	width: 5em;
 }
 
+/* hall of fame (hall_of_fame.html) */
+.hall-table td.sequence {
+	font-family: monospace;
+	word-break: break-all;
+}
+
+.hall-table td.score,
+.hall-table td.genome-len {
+	text-align: right;
+}
+
+.hall-table button.creature-link {	/* a creature name: opens its info popup */
+	background: none;
+	border: none;
+	padding: 0;
+	color: inherit;
+	font: inherit;
+	text-decoration: underline dotted;
+	cursor: pointer;
+}
+
+#hallCreatureDialog .dialog-content {
+	width: 800px;	/* room for the avatar next to the details, as in "My Creatures" */
+	max-width: 95vw;
+}
+
+/* god mode: sequence editor in "My Creatures" (see script.js) */
+.god-sequence {
+	margin-top: .5em;
+	display: flex;
+	gap: .3em;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+.god-sequence input {
+	flex: 1 1 20em;
+	font-family: monospace;
+}
+
 /* sortable tables (see sortable.js) */
 th.sort-header {
 	cursor: pointer;

@@ -39,9 +39,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const eventsBody = document.querySelector('#sidebar_3 .infobox-body');
 
 	let intervalId = null;
+	let brute = null;	// brute force in progress (god mode), see startBrute()
 	const nextBtn = document.getElementById('nextBtn');
 	const toggleWalk = document.getElementById('walkBtn');
 	const toggleRun = document.getElementById('runBtn');
+	const bruteBtn = document.getElementById('bruteBtn');	// god mode only (see play.html)
 	const intervalWalk = 1000;
 	const intervalRun = 250;
 
@@ -123,9 +125,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 		// a deceased creature can be looked at (matrix, visualization) but not stepped nor edited
 		document.body.classList.toggle('creature-dead', dead);
 		creatureNameLabel.textContent = activeCreature ? activeCreature.name : 'No creature loaded';	// deceased: see the health bar
-		[nextBtn, toggleWalk, toggleRun].forEach(btn => {
+		[nextBtn, toggleWalk, toggleRun, bruteBtn].filter(Boolean).forEach(btn => {
 			btn.disabled = dead || !activeCreature;
-			btn.title = dead ? `${activeCreature.name} is deceased` : '';
+			btn.title = dead ? `${activeCreature.name} is deceased` : (btn.dataset.title ?? '');
 		});
 		if(dead){
 			stopAuto();
@@ -139,6 +141,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		intervalId = null;
 		toggleWalk.classList.remove('active');
 		toggleRun.classList.remove('active');
+		stopBrute();
 	}
 
 	/*
@@ -177,6 +180,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 			return;
 		}
 
+		// brute force: what to show instead of the plain reply (see bruteReply)
+		const display = brute && data.name === brute.name ? bruteReply(data) : null;
+
+		if(data.type === 'stasis'){
+			// bonus (see db.record_stasis): only the first finder of a stasis sequence earns credits
+			const found = data.new_stasis === undefined ? ''
+				: !data.new_stasis ? ' Already found: no bonus.'
+				: ` A stasis never found before: +${data.bonus} credits (${data.credits} in all).`;
+			logEvent(`${data.name}: ${data.message}${found}`);
+			return;
+		}
+
 		if(data.type === 'creature_died'){
 			logEvent(data.message || `${data.name} has died.`, 'death');
 			markDead(data);
@@ -199,7 +214,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if(data.type === 'creature_stats'){
 			if(activeCreature && data.name === activeCreature.name){
 				Object.assign(activeCreature, data);
-				addNewLine(data.current_sequence);
+				if(display){	// brute force: the sequence sent, then the step's result
+					addNewLine(display.sentLine, {sent: true});
+				}
+				addNewLine(display?.line ?? data.current_sequence, display ?? {});
 				renderCreatureInfo();
 			}
 			return;
@@ -358,16 +376,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 	 * formatting
 	 */
 
-	// hover text of a base, as in the custom visualizations: index, and birth base if it changed
-	function baseTitle(c, birth, i){
-		return `#${i}` + (c === birth[i] ? '' : ` (birth: ${birth[i] ?? '-'})`);
+	// hover text of a base, as in the custom visualizations: index, and birth base (or other reference) if it changed
+	function baseTitle(c, birth, i, refLabel='birth'){
+		return `#${i}` + (c === birth[i] ? '' : ` (${refLabel}: ${birth[i] ?? '-'})`);
 	}
 
 	function createMatrixLine(
 		line,
 		editable=false,
 		birth_sequence='',
-		lastRes=''
+		lastRes='',
+		{sent=false, refLabel='birth'}={}	// sent: a sequence forced by brute force, all in the "edited" colour ;
+											// refLabel: what birth_sequence is, in the hover text
 	){
 
 		const lineDiv = document.createElement('div');
@@ -403,7 +423,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const charSpan = document.createElement('span');
 			charSpan.classList.add('matrix-char');
 
-			if ( c === birth_sequence[col] && c === lastRes[col] ) {
+			if ( sent ) {
+				charSpan.classList.add('edited');
+			} else if ( c === birth_sequence[col] && c === lastRes[col] ) {
 				charSpan.classList.add('black-bold');
 			} else if (c === birth_sequence[col]) {
 				charSpan.classList.add('white-bold');
@@ -420,7 +442,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 
 			charSpan.textContent = c;
-			charSpan.title = baseTitle(c, birth_sequence, col);
+			charSpan.title = sent ? `#${col} (sent)` : baseTitle(c, birth_sequence, col, refLabel);
 
 			charSpan.onclick = (e) => {
 				onCharClick( e, lineDiv, col + 2 );
@@ -447,6 +469,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		    	clearInterval(intervalId);
 				toggleWalk.classList.remove('active')
 				toggleRun.classList.remove('active')
+				stopBrute();
 
 				showCharPopup( event, lineDiv.children[col] );
 			}
@@ -457,6 +480,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		    clearInterval(intervalId);
 			toggleWalk.classList.remove('active')
 			toggleRun.classList.remove('active')
+			stopBrute();
 
 			setEditableRow(rowIndex);
 		}
@@ -580,12 +604,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 	/*
 	 * matrix history
 	 */
-	function addNewLine(line){
+	// display (brute force, see bruteReply): {sent} for the sequence sent, {reference} to colour against it instead of birth
+	function addNewLine(line, display={}){
+		const reference = display.reference ?? (activeCreature?.birth_sequence || '');
 		const lineDiv = createMatrixLine(
 			line,
 			true,
-			activeCreature?.birth_sequence || '',
-			lastRes || ''
+			reference,
+			lastRes || '',
+			{sent: !!display.sent, refLabel: display.reference === undefined ? 'birth' : 'sent'}
 		);
 
 		if(matrixDiv.firstChild){
@@ -648,7 +675,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	nextBtn.onclick = () => {
-		if (autoIntervalMs !== null) {
+		if (brute) {
+			stopBrute();
+		} else if (autoIntervalMs !== null) {
 			my_setInterval(null);
 			toggleWalk.classList.remove('active')
 			toggleRun.classList.remove('active')
@@ -658,6 +687,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	toggleWalk.onclick = () => {
+		stopBrute();
 		toggleRun.classList.remove('active')
 		if (autoIntervalMs === intervalWalk) {
 			my_setInterval(null);
@@ -669,6 +699,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	toggleRun.onclick = () => {
+		stopBrute();
 		toggleWalk.classList.remove('active')
 		if (autoIntervalMs === intervalRun) {
 			my_setInterval(null);
@@ -677,6 +708,122 @@ document.addEventListener("DOMContentLoaded", async () => {
 		} else {
 			my_setInterval(intervalRun);
 			toggleRun.classList.add('active')
+		}
+	}
+
+	/*
+	 * brute force (god mode): look for the stasis by trying every sequence in turn.
+	 * Each try sends the next sequence: the server applies it (a forced mutation), then takes a step from it,
+	 * in the same request ; the sequence the step results in is ignored: the next try increments the forced one, not the result.
+	 * The sequence counts as a number in base 4 (bases in role order A < C < G < T), last base the least
+	 * significant, starting from the editable line. Stops on stasis, death, error, or once every sequence was tried.
+	 * The server answers each message before the next is sent, paced to stay under its rate limit.
+	 */
+	const BRUTE_PACE_MS = 1000 / STEPS_PER_SECOND * 1.05;	// just under the server's rate limit (see play.html)
+	const BRUTE_TITLE = bruteBtn?.title;
+	function setBruteTitle(title){	// renderCreatureInfo() puts dataset.title back after every step
+		bruteBtn.title = bruteBtn.dataset.title = title;
+	}
+	if(bruteBtn){
+		setBruteTitle(BRUTE_TITLE);
+		bruteBtn.onclick = () => brute ? stopBrute() : startBrute();
+	}
+
+	// next sequence in base-4 order ; null after the last one (all T's)
+	function incrementSequence(seq){
+		const roles = Array.from(seq, c => CHAR_SET.indexOf(c));
+		let i = roles.length - 1;
+		while(i >= 0 && roles[i] === CHAR_SET.length - 1){
+			roles[i--] = 0;
+		}
+		if(i < 0){
+			return null;
+		}
+		roles[i]++;
+		return roles.map(r => CHAR_SET[r]).join('');
+	}
+
+	function startBrute(){
+		const lineDiv = currentEditableLine === null ? null : matrixDiv.children[currentEditableLine];
+		const start = lineDiv?.dataset.sequence;
+		if(!start || !activeCreature || activeCreature.dead || ws.readyState !== WebSocket.OPEN){
+			return;
+		}
+		if(Array.from(start).some(c => !CHAR_SET.includes(c))){
+			logEvent(`Brute force: the sequence has bases outside ${CHAR_SET.join('')}.`, 'death');
+			return;
+		}
+		my_setInterval(null);	// not with walk/run
+		toggleWalk.classList.remove('active');
+		toggleRun.classList.remove('active');
+		const first = incrementSequence(start);
+		if(first === null){
+			logEvent('Brute force: nothing after this sequence (it is the last one).');
+			return;
+		}
+		brute = {name: activeCreature.name, start, candidate: first, tries: 0, lastSend: 0, timer: null};
+		bruteBtn.classList.add('active');
+		logEvent(`Brute force of ${brute.name} started after ${start}.`);
+		bruteSend();
+	}
+
+	function stopBrute(reason=null){
+		if(!brute){
+			return;
+		}
+		clearTimeout(brute.timer);
+		if(reason){
+			logEvent(`Brute force of ${brute.name}: ${reason} (${brute.tries} tried).`);
+		}
+		brute = null;
+		if(bruteBtn){
+			bruteBtn.classList.remove('active');
+			bruteBtn.textContent = 'Brute force';
+			setBruteTitle(BRUTE_TITLE);
+		}
+	}
+
+	// the candidate, as a forced mutation followed by a step (see step_creature in serve.py)
+	function bruteSend(){
+		const b = brute;
+		clearTimeout(b.timer);
+		b.timer = setTimeout(() => {
+			if(brute !== b){
+				return;
+			}
+			if(ws.readyState !== WebSocket.OPEN){
+				stopBrute('connection lost');
+				return;
+			}
+			b.lastSend = Date.now();
+			ws.send(JSON.stringify({name: b.name, sequence: b.candidate}));
+		}, Math.max(0, BRUTE_PACE_MS - (Date.now() - b.lastSend)));
+	}
+
+	// a reply about the creature being brute-forced (see ws.onmessage) ; returns how to show a creature_stats reply
+	// in the matrix: the sequence sent in the "edited" colour (sentLine), then the step's result coloured against it
+	function bruteReply(data){
+		const b = brute;
+		if(data.type === 'creature_stats'){
+			const display = {sentLine: b.candidate, line: data.current_sequence, reference: b.candidate};
+			b.tries++;
+			bruteBtn.textContent = `Brute force (${b.tries})`;
+			const next = incrementSequence(b.candidate);
+			if(next === null){
+				stopBrute('every sequence was tried, no stasis');
+				return display;
+			}
+			b.candidate = next;
+			setBruteTitle(`Next: ${next} ; click to stop`);
+			bruteSend();
+			return display;
+		} else if(data.type === 'rate_limited'){
+			bruteSend();	// the same message again, later
+		} else if(data.type === 'stasis'){
+			b.tries++;
+			stopBrute(`stasis reached with ${b.candidate}`);
+		} else if(['creature_died', 'dead', 'step_error', 'not_owned', 'sequence_too_long'].includes(data.type)){
+			stopBrute(`stopped (${data.type.replace('_', ' ')}) at ${b.candidate}`);
 		}
 	}
 
@@ -717,6 +864,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 				if(CAN_SLAUGHTER){
 					addSlaughterButton(div, creature);
 				}
+				if(IS_GOD){
+					addSequenceEditor(div, creature);
+				}
 
 				creatureList.appendChild(div);
 			});
@@ -724,6 +874,51 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		creatureListDialog.classList.remove('hidden');
 		menu.classList.remove('open');
+	}
+
+	/*
+	 * god mode: replace a creature's current sequence (no step, no mutation counted), to help diagnose the engine
+	 */
+	function addSequenceEditor(div, creature){
+		const form = document.createElement('div');
+		form.className = 'god-sequence';
+		form.onclick = e => e.stopPropagation();	// don't load the creature
+		const input = document.createElement('input');
+		input.type = 'text';
+		input.value = creature.current_sequence;
+		input.spellcheck = false;
+		input.title = `Current sequence, in the bases ${CHAR_SET.join('')}`;
+		const btn = document.createElement('button');
+		btn.textContent = 'Set sequence';
+		btn.title = 'God mode: replace the current sequence (no step, no mutation counted)';
+		const error = document.createElement('span');
+		error.className = 'form-error';
+
+		btn.onclick = async () => {
+			error.textContent = '';
+			const resp = await fetch('/api/god/creatures/sequence', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name: creature.name, sequence: input.value.trim() }),
+			});
+			const result = await resp.json().catch(() => ({}));
+			if(!resp.ok){
+				error.textContent = result.error || `failed (${resp.status})`;
+				return;
+			}
+			Object.assign(creature, result.creature);
+			input.value = creature.current_sequence;
+			logEvent(`${creature.name}: sequence set to ${creature.current_sequence} (god mode).`);
+			if(activeCreature && activeCreature.name === creature.name){
+				stopAuto();
+				Object.assign(activeCreature, result.creature);
+				addNewLine(result.creature.current_sequence);
+				renderCreatureInfo();
+			}
+		};
+
+		form.append(input, ' ', btn, ' ', error);
+		div.querySelector('.creature-details').appendChild(form);
 	}
 
 	function addSlaughterButton(div, creature){
@@ -876,6 +1071,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if ( creature === null ) {
 			console.log("TODO this should not happen (all user's creatures are deceased?)");
 			return;
+		}
+
+		if(brute && brute.name !== creature.name){
+			stopBrute('another creature was loaded');
 		}
 
 		// keep the outgoing creature's matrix history

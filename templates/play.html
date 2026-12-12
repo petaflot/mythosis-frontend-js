@@ -18,6 +18,7 @@
 	<button id="nextBtn">Take step</button>
 	<button id="walkBtn">Walk</button>
 	<button id="runBtn">Run</button>
+	{% if is_god %}<button id="bruteBtn" title="God mode: force the next sequence in order, take a step, again until stasis">Brute force</button>{% endif %}
 {% endblock %}
 
 {% block body %}
@@ -171,6 +172,8 @@
 	const MAX_CREATURES = {{ max_creatures|int }};
 	const CAN_DESTROY = {{ 'true' if can_destroy else 'false' }};	// enforced by the server too
 	const CAN_SLAUGHTER = {{ 'true' if can_slaughter else 'false' }};	// enforced by the server too
+	const IS_GOD = {{ 'true' if is_god else 'false' }};	// enforced by the server too
+	const STEPS_PER_SECOND = {{ steps_per_second|tojson }};	// server-side rate limit (serve.py --steps-per-second)
 	const CHARSET = {{ charset|tojson }};	// the account's bases, in the roles of A, C, G, T (see db.py)
 </script>
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>

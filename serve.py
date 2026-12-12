@@ -51,8 +51,9 @@ def debug_exception(e, **context):
 	return ref
 
 DEFAULT_RESOURCE_COUNT = 7*3
-MAX_STEPS_PER_SECOND = 4	# server-side cap ; matches the client's "Run" speed (250ms)
+MAX_STEPS_PER_SECOND = 4	# server-side cap ; matches the client's "Run" speed (250ms) ; --steps-per-second changes it
 STEP_BURST = 2			# steps allowed back-to-back, absorbs network jitter
+STASIS_NEW_BONUS = 100		# credits for the first finder of a stasis sequence (see db.record_stasis)
 STR_LEN = 42
 
 from os import environ, path, listdir
@@ -335,7 +336,16 @@ finally:
 
 		def step(self, force=None):
 			before = self.last_sequence
-			super().step(None if force is None else self.to_bases(force))	# raises (and is not counted) when no step took place
+			forced = None if force is None else self.to_bases(force)
+			try:
+				super().step(forced)	# raises (and is not counted) when no step took place
+			except ForcedMutation:
+				# no step, but the sequence is now the forced one: step_creature() then steps from it
+				try:
+					self.last_sequence = self.active_sequence
+				except ValueError:	# unreadable: keep the last effective step
+					pass
+				raise
 			after = self.last_sequence = self.active_sequence
 			self.steps += 1
 			self.mutations += sum(a != b for a, b in zip(before, after)) + abs(len(after) - len(before))
@@ -371,7 +381,7 @@ from datetime import date
 SESSION_COOKIE = "session_token"
 MAX_NAME_LEN = 40
 MAX_PLACE_LEN = 80
-GENOME_LEN_MIN = 5
+GENOME_LEN_MIN = 6
 GENOME_LEN_MAX = 256
 MAX_CREATURES_LIMIT = 100	# upper bound the admin can grant
 
@@ -617,13 +627,36 @@ async def play_autogol():
 		can_destroy=bool(user['can_destroy']),
 		can_slaughter=bool(user['can_slaughter']),
 		is_god=bool(user['is_god']),
+		steps_per_second=MAX_STEPS_PER_SECOND,
 		charset=user['charset'],
 		genome_len_min=GENOME_LEN_MIN,
 		genome_len_max=GENOME_LEN_MAX,
-		default_genome_len=min(max(STR_LEN, GENOME_LEN_MIN), GENOME_LEN_MAX),
+		default_genome_len=min(GENOME_LEN_MIN, GENOME_LEN_MAX),
 		max_name_len=MAX_NAME_LEN,
 		max_place_len=MAX_PLACE_LEN,
 	)
+
+
+@app.route('/hall-of-fame')
+async def hall_of_fame():
+	"""stasis discoveries: stasis sequence, its first finder and their score"""
+	account = current_account()
+	charset = account['charset'] if account else db.DEFAULT_CHARSET	# shown in the viewer's bases
+	to_charset = str.maketrans(MITOSIS_BASES, charset)
+	finds = db.list_stasis_discoveries()
+	# the finders' creatures, for the info popup: what the play page shows of them, without the current sequence
+	creatures = {}
+	for creature_id, row in db.get_creatures_by_id(find['creature_id'] for find in finds if find['creature_id']).items():
+		creature = creature_dic(**row)
+		del creature['current_sequence']
+		creatures[creature_id] = creature
+	for find in finds:
+		find['genome_len'] = len(find['stasis_sequence'])
+		if find['creature_id'] not in creatures:
+			find['creature_id'] = None
+		find['stasis_sequence'] = find['stasis_sequence'].translate(to_charset)
+		find['found_at'] = find['found_at'][:19].replace('T', ' ')
+	return await render_template('hall_of_fame.html', finds=finds, creatures=creatures)
 
 
 @app.route('/rules')
@@ -693,7 +726,7 @@ async def admin_page():
 		max_creatures_limit=MAX_CREATURES_LIMIT,
 		genome_len_min=GENOME_LEN_MIN,
 		genome_len_max=GENOME_LEN_MAX,
-		default_genome_len=min(max(STR_LEN, GENOME_LEN_MIN), GENOME_LEN_MAX),
+		default_genome_len=min(GENOME_LEN_MIN, GENOME_LEN_MAX),
 		max_name_len=MAX_NAME_LEN,
 		max_place_len=MAX_PLACE_LEN,
 	)
@@ -827,6 +860,38 @@ def god_account():
 	"""the session's account if god mode is enabled for it, else None (admin or not: the two are independent)"""
 	account = current_account()
 	return account if account and account['is_god'] else None
+
+
+@app.route("/api/god/creatures/sequence", methods=["POST"])
+async def api_god_set_sequence():
+	"""
+		god mode, to help diagnose the engine: replace the current sequence of one of the account's living creatures,
+		{"name": ..., "sequence": in the owner's bases} ; no step, no mutation counted. The creature's live object is
+		dropped and rebuilt from the stored sequence (as after a server restart), so the engine starts from it
+	"""
+	account = god_account()
+	if not account:
+		return jsonify({"error": "god mode only"}), 403
+	data = await request.get_json(silent=True)
+	if not isinstance(data, dict):
+		return jsonify({"error": "expected {name, sequence}"}), 400
+	name, sequence = str(data.get("name") or ""), data.get("sequence")
+	row = db.get_creature(account['id'], name)
+	if row is None or row['died_at'] is not None:
+		return jsonify({"error": f"no living creature named {name!r}"}), 404
+	if not isinstance(sequence, str) or not GENOME_LEN_MIN <= len(sequence) <= GENOME_LEN_MAX:
+		return jsonify({"error": f"the sequence must have {GENOME_LEN_MIN} to {GENOME_LEN_MAX} bases"}), 400
+	if not set(sequence) <= set(row['charset']):
+		return jsonify({"error": f"only the bases {row['charset']} may be used"}), 400
+	before = row['current_sequence'].translate(str.maketrans(MITOSIS_BASES, row['charset']))
+	creature = live_creatures.pop(row['id'], None)
+	if creature is not None:	# keep the counters of the live object (saved after every step anyway)
+		creature.save()
+	db.set_creature_sequence(row['id'], sequence.translate(str.maketrans(row['charset'], MITOSIS_BASES)))
+	creature = live_creature(db.get_creature(account['id'], name))	# rebuilt by the engine from the new sequence
+	cprint(f"{account['username']!r} (god mode) set the sequence of {name!r}: {before} -> {sequence}"
+		f" ; engine now at {creature.from_bases(creature.active_sequence)}", 'magenta')
+	return jsonify({"status": "ok", "creature": creature.dic})
 
 
 @app.route("/api/environment/history")
@@ -1121,7 +1186,10 @@ async def step_creature(account, creature, sequence):
 
 		except ForcedMutation as e:
 			creature.forced_mutations += e.count
-			cprint(f"User {account['username']!r} requested and got {e.count} custom mutations!", 'magenta')	# TODO
+			cprint(f"User {account['username']!r} requested and got {e.count} custom mutations!", 'magenta')	# TODO update game credits count
+			# the engine only applied the edit: the step the player asked for is taken from it, in the same request
+			# (its stasis or death is handled below, like any step)
+			creature.step(None)
 
 	except MutationImpossible as e:
 		# the details (position, missing, weights) stay server-side: console and q log only
@@ -1139,8 +1207,18 @@ async def step_creature(account, creature, sequence):
 			**creature_dic(**db.get_creature(account['id'], creature.name)),
 		}))
 	except StasisAchieved as e:
-		# TODO add support for this condition in JS!
-		await websocket.send(e.human_readable())
+		cprint(f"{account['username']!r}'s creature {creature.name!r} reached stasis ({e.seq})", 'green')
+		reply = {'type': 'stasis', 'name': creature.name, 'message': e.human_readable()}
+		# kept in ACGT, whatever the owner's bases ; only its first finder gets the bonus
+		try:
+			found = db.record_stasis(str(e.seq), account['id'], creature.id, STASIS_NEW_BONUS)
+		except ValueError as ve:	# not a sequence of bases: not recorded, no bonus
+			cprint(f"stasis of {creature.name!r} not recorded: {ve}", 'yellow')
+		else:
+			reply.update(found)
+			if found['bonus']:
+				cprint(f"{account['username']!r} earned {found['bonus']} credits (never found stasis sequence), balance {found['credits']}", 'green')
+		await websocket.send(json_dumps(reply))
 	else:
 		creature.save()
 		await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
@@ -1244,11 +1322,25 @@ def port_number(value):
 	return port
 
 
+def steps_rate(value):
+	"""argparse type: steps per second, more than 0"""
+	try:
+		rate = float(value)
+	except ValueError:
+		raise argparse.ArgumentTypeError(f"not a number: {value!r}")
+	if not 0 < rate <= 1000:
+		raise argparse.ArgumentTypeError(f"must be more than 0 and at most 1000: {value!r}")
+	return rate
+
+
 def parse_args():
 	parser = argparse.ArgumentParser(description="Mythosis game server",
-		usage="%(prog)s [-h] [--host HOST] [-p PORT] [create-admin USERNAME]")
+		usage="%(prog)s [-h] [--host HOST] [-p PORT] [--steps-per-second N] [create-admin USERNAME]")
 	parser.add_argument('--host', default='0.0.0.0', help="address to listen on (default: %(default)s, all interfaces)")
 	parser.add_argument('-p', '--port', type=port_number, default=5000, help="port to listen on (default: %(default)s)")
+	parser.add_argument('--steps-per-second', type=steps_rate, default=MAX_STEPS_PER_SECOND, metavar='N',
+		help="steps a creature may take per second, server-side rate limit (default: %(default)s) ; "
+			"god mode's brute force goes as fast as this allows, walk and run keep their pace")
 	commands = parser.add_subparsers(dest='command', metavar='COMMAND', help="without one: run the server")
 	create_admin = commands.add_parser('create-admin', help="bootstrap an admin account (password asked on the terminal)",
 		description="Create an admin account ; the password is asked on the terminal.")
@@ -1267,4 +1359,7 @@ if __name__ == '__main__':
 		if not db.admin_exists():
 			from sys import argv
 			cprint(f"Info: no admin account yet ; create one with: python {argv[0]} create-admin USERNAME", 'yellow')
+		if args.steps_per_second != MAX_STEPS_PER_SECOND:
+			cprint(f"Warning: step rate limit raised from {MAX_STEPS_PER_SECOND} to {args.steps_per_second:g} per second", 'yellow')
+			MAX_STEPS_PER_SECOND = args.steps_per_second	# read by Creature.allow_step() and the play page
 		app.run(host=args.host, port=args.port)

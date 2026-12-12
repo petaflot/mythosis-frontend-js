@@ -53,7 +53,7 @@ function creatureStatus(creature){
 }
 
 function creatureInfoTable(creature){
-	const len = creature.current_sequence?.length ?? creature.birth_sequence?.length ?? 'n/c';
+	const len = creature.genome_len ?? creature.current_sequence?.length ?? creature.birth_sequence?.length ?? 'n/c';
 	const death = creature.dead ?
 			"<tr class='death'><td>Deceased</td><td>"+formatTimestamp(creature.died_at)+
 				(creature.death_cause ? " ("+escapeHtml(creature.death_cause)+")" : "")+"</td></tr>"
