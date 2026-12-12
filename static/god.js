@@ -97,8 +97,9 @@
 	function buildTable(){
 		table.innerHTML = '';
 		const head = table.createTHead().insertRow();
-		head.innerHTML = '<th class="nosort"></th><th title="Atomic number">Z</th><th>Resource <small id="godTotal"></small></th>'
-			+ '<th>Count</th><th class="nosort god-btn"></th><th class="nosort god-btn"></th>';
+		head.innerHTML = '<th class="nosort"></th><th title="Atomic number">Z</th><th title="Symbol">S</th>'
+			+ '<th>Resource</th>'
+			+ '<th>Count <small id="godTotal"></small></th><th class="nosort god-btn"></th><th class="nosort god-btn"></th>';
 		const body = table.createTBody();
 		resources.forEach((res, i) => {
 			const row = body.insertRow();
@@ -107,9 +108,14 @@
 			swatch.innerHTML = '<span class="chart-swatch"></span>';
 			swatch.firstChild.style.background = colors[i];
 			row.insertCell().textContent = res.z;
+			// past the list of names: no symbol, the number for a name ; sorted after the named ones, by number
+			const symbol = row.insertCell();
+			symbol.className = 'god-symbol';
+			symbol.textContent = res.symbol || '';
+			symbol.dataset.sort = res.symbol || `~${res.z}`;
 			const name = row.insertCell();
-			name.textContent = labels[i];
-			name.dataset.sort = res.name || `~${res.z}`;	// by name ; past the table: after them, by number
+			name.textContent = res.name || `#${res.z}`;
+			name.dataset.sort = res.name || `~${res.z}`;
 			row.insertCell().className = 'god-count';
 			for(const sign of [-1, 1]){
 				const btn = document.createElement('button');
@@ -127,10 +133,10 @@
 			const row = body.insertRow();
 			row.className = 'nosort';
 			const cell = row.insertCell();
-			cell.colSpan = 6;
+			cell.colSpan = 7;
 			cell.textContent = 'This environment has no resources.';
 		}
-		sorter = makeSortable(table, 'god-sort');
+		sorter = makeSortable(table, 'god-sort2');
 	}
 
 	function updateTable(){

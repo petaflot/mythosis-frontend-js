@@ -18,11 +18,13 @@
 class TimeChart {
 	static MIN_SPAN = 10;	// seconds: the most one can zoom in
 	static PAD = {left: 46, right: 8, top: 8, bottom: 20};
+	static OVERLAP_PX = 2;	// traces this close at a sample are drawn over each other: all listed in the tooltip
 	static TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3*3600, 6*3600, 12*3600, 86400];
 
 	/*
 	 * opts: {container, canvas, tooltip, linearBtn, expBtn, resetBtn: elements ;
-	 *	storageKey: remembers the y mode ; emptyText() ; tooltipLines(i, nearest): lines of the tooltip for sample i}
+	 *	storageKey: remembers the y mode ; emptyText() ; tooltipLines(i, nearest, under): lines of the tooltip for sample i
+	 *	(under: the series drawn at the pointer, overlapping the nearest one, nearest included)}
 	 */
 	constructor(opts){
 		this.opts = opts;
@@ -296,21 +298,28 @@ class TimeChart {
 			const d = Math.abs(Y(s.values[i]) - hover.y);
 			if(d < best){ best = d; nearest = r; }
 		});
+		// every series whose trace overlaps the nearest one there (same pixels): all of them are under the pointer
+		const yNearest = Y(series[nearest].values[i]);
+		const under = series.map((s, r) => r).filter(r => Math.abs(Y(series[r].values[i]) - yNearest) <= TimeChart.OVERLAP_PX);
 
 		const x = Math.round(X(times[i])) + .5;
 		ctx.strokeStyle = '#0f08';
 		ctx.lineWidth = 1;
 		ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + this.plotHeight()); ctx.stroke();
 		ctx.fillStyle = series[nearest].color;
-		ctx.beginPath(); ctx.arc(X(times[i]), Y(series[nearest].values[i]), 3.5, 0, 2 * Math.PI); ctx.fill();
+		ctx.beginPath(); ctx.arc(X(times[i]), yNearest, 3.5, 0, 2 * Math.PI); ctx.fill();
 
 		const d = new Date(times[i] * 1000);
 		tooltip.innerHTML = '';
 		const when = document.createElement('div');
 		when.textContent = `${d.toLocaleDateString()} ${d.toTimeString().slice(0, 8)}`;
 		tooltip.append(when);
-		const lines = this.opts.tooltipLines ? this.opts.tooltipLines(i, nearest)
-			: [{color: series[nearest].color, text: `${series[nearest].name}: ${series[nearest].values[i]}`}];
+		const lines = this.opts.tooltipLines ? this.opts.tooltipLines(i, nearest, under)
+			: under.map(r => ({color: series[r].color, text: `${series[r].name}: ${series[r].values[i]}`,
+				strong: r === nearest && under.length > 1}));
+		// many lines: in columns, as many rows each as the chart's height allows
+		const body = document.createElement('div');
+		tooltip.append(body);
 		for(const line of lines){
 			const div = document.createElement('div');
 			if(line.color){
@@ -321,11 +330,21 @@ class TimeChart {
 			}
 			div.append(line.text);
 			if(line.strong) div.className = 'strong';
-			tooltip.append(div);
+			body.append(div);
 		}
+		body.className = '';
+		body.style.gridTemplateRows = '';
 		tooltip.hidden = false;
+		const h = this.container.clientHeight;
+		if(tooltip.offsetHeight > h && body.firstChild){
+			const lineHeight = body.firstChild.offsetHeight || 12;
+			const rows = Math.max(1, Math.floor((h - (tooltip.offsetHeight - body.offsetHeight)) / lineHeight));
+			body.className = 'chart-tooltip-columns';
+			body.style.gridTemplateRows = `repeat(${rows}, auto)`;
+		}
 		const w = this.container.clientWidth;
-		tooltip.style.left = `${hover.x + 12 + tooltip.offsetWidth > w ? hover.x - 12 - tooltip.offsetWidth : hover.x + 12}px`;
-		tooltip.style.top = `${Math.max(0, hover.y - tooltip.offsetHeight - 8)}px`;
+		const left = hover.x + 12 + tooltip.offsetWidth > w ? hover.x - 12 - tooltip.offsetWidth : hover.x + 12;
+		tooltip.style.left = `${Math.max(0, left)}px`;
+		tooltip.style.top = `${Math.max(0, Math.min(hover.y - tooltip.offsetHeight - 8, h - tooltip.offsetHeight))}px`;
 	}
 }

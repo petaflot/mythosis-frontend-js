@@ -220,6 +220,12 @@ div.infobox.collapsed {
 	color: #fff;
 }
 
+.chart-tooltip-columns {	/* traces overlapping under the pointer: too many lines for one column */
+	display: grid;
+	grid-auto-flow: column;
+	column-gap: 1em;
+}
+
 .chart-swatch {
 	display: inline-block;
 	width: .8em;
@@ -294,4 +300,9 @@ table.god-resources .god-btn button {
 /* last, to win over the display of the bodies above */
 #sidebar > div.infobox.collapsed > .infobox-body {
 	display: none;
+}
+
+table.god-resources td.god-symbol {
+	width: 1px;	/* as narrow as the symbol */
+	font-weight: bold;
 }

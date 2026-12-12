@@ -180,19 +180,19 @@ def sample_stats(counts):
 		return None
 	return [min(counts), max(counts), round(mean(counts), 2), round(stdev(counts), 2) if len(counts) > 1 else 0]
 
-# resource names: resource i is the element of atomic number i+1 (see mendeleiev.py) ; past its table, the number alone
+# resource names: resource i is the i-th fictional element of mendeleiev.py, numbered from 1 like the real table ;
+# past its list, the number alone
 try:
-	from mendeleiev import element_names
-	ELEMENTS = element_names()
+	from mendeleiev import fake_element_names
+	FAKE_ELEMENTS = fake_element_names()
 except ImportError as e:	# mendeleiev.py needs periodictable
 	cprint(f"Info: resources named by atomic number only ({e})", 'white')
-	ELEMENTS = {}
+	FAKE_ELEMENTS = []
 
 def resource_label(index):
-	"""{"z": atomic number, "symbol": ..., "name": ...} ; symbol and name are None past the table"""
-	z = index + 1
-	symbol, name = ELEMENTS.get(z, (None, None))
-	return {"z": z, "symbol": symbol, "name": name.capitalize() if name else None}
+	"""{"z": atomic number, "symbol": ..., "name": ...} ; symbol and name are None past the list"""
+	symbol, name = FAKE_ELEMENTS[index] if index < len(FAKE_ELEMENTS) else (None, None)
+	return {"z": index + 1, "symbol": symbol, "name": name.capitalize() if name else None}
 
 def god_adjust(resource_index, delta):
 	"""
