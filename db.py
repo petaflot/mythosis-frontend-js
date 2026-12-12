@@ -113,6 +113,8 @@ CREATE TABLE IF NOT EXISTS creatures (
 	birth_len			INTEGER NOT NULL,	-- bases in birth_sequence
 	current_sequence	BLOB NOT NULL,	-- last effective step, packed
 	genome_len			INTEGER NOT NULL,	-- bases in current_sequence
+	growth_sequence		BLOB,	-- packed: the sequence right after its last growth (NULL: never grew)
+	growth_len			INTEGER,	-- bases in growth_sequence
 	steps				INTEGER NOT NULL DEFAULT 0,
 	mutations			INTEGER NOT NULL DEFAULT 0,	-- total pairs changed by steps
 	forced_mutations	INTEGER NOT NULL DEFAULT 0,
@@ -154,6 +156,8 @@ def _migrate(c):
 		('mutations', "INTEGER NOT NULL DEFAULT 0"),
 		('died_at', "TEXT"),
 		('death_cause', "TEXT"),
+		('growth_sequence', "BLOB"),
+		('growth_len', "INTEGER"),
 	):
 		if name not in columns:
 			c.execute(f"ALTER TABLE creatures ADD COLUMN {name} {decl}")
@@ -314,6 +318,8 @@ def _creature(row):
 	creature = dict(row)
 	creature['birth_sequence'] = unpack(creature['birth_sequence'], creature.pop('birth_len'))
 	creature['current_sequence'] = unpack(creature['current_sequence'], creature.pop('genome_len'))
+	growth_len = creature.pop('growth_len', None)
+	creature['growth_sequence'] = None if creature.get('growth_sequence') is None else unpack(creature['growth_sequence'], growth_len)
 	return creature
 
 def _creatures(rows):
@@ -376,6 +382,12 @@ def set_creature_sequence(creature_id, current_sequence):
 	with conn() as c:
 		c.execute("UPDATE creatures SET current_sequence = ?, genome_len = ? WHERE id = ?",
 			(pack(current_sequence), len(current_sequence), creature_id))
+
+def save_creature_growth(creature_id, growth_sequence):
+	"""a creature grew (after a stasis): growth_sequence (in BASES) is its first sequence of this length"""
+	with conn() as c:
+		c.execute("UPDATE creatures SET growth_sequence = ?, growth_len = ? WHERE id = ?",
+			(pack(growth_sequence), len(growth_sequence), creature_id))
 
 def kill_creature(creature_id, cause):
 	"""a living creature died: it goes to the Sematary ; returns False if it already was there"""

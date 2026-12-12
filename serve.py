@@ -255,7 +255,7 @@ finally:
 		return sum(a != b for a, b in zip(birth_sequence, current_sequence)) + abs(len(current_sequence) - len(birth_sequence))
 
 	def creature_dic(id, name, birthdate, birthplace, birth_sequence, current_sequence, steps, mutations, forced_mutations,
-			charset, died_at=None, death_cause=None, **extra):
+			charset, died_at=None, death_cause=None, growth_sequence=None, **extra):
 		"""
 			creature as sent to the browser ; sequences are given in MITOSIS_BASES and sent in
 			the owner's charset (translated here, on the fly) ; extra keys (e.g. owner) are passed through
@@ -268,6 +268,9 @@ finally:
 			"birthplace": birthplace,
 			"birth_sequence": birth_sequence.translate(to_charset),
 			"current_sequence": current_sequence.translate(to_charset),
+			# what the bases are styled against: the first sequence of the current length (after the last growth)
+			"reference_sequence": (growth_sequence or birth_sequence).translate(to_charset),
+			"grown": growth_sequence is not None,
 			"creature_proj": [],
 			"chromosomes": 1,	# TODO multi-chromosomal entities
 			"genome_len": len(current_sequence),
@@ -287,7 +290,8 @@ finally:
 			with the browser are in the owner's charset (symbols): to_bases on the way in, dic on the way out
 		"""
 		def __init__(self, name, birthdate, birthplace, birth_sequence, current_sequence=None,
-				steps=0, mutations=0, forced_mutations=0, creature_id=None, symbols=db.DEFAULT_CHARSET, environment=local_environment):
+				steps=0, mutations=0, forced_mutations=0, creature_id=None, symbols=db.DEFAULT_CHARSET, environment=local_environment,
+				growth_sequence=None):
 			self.id = creature_id
 			self.name = name
 			self.birthdate = birthdate
@@ -307,6 +311,7 @@ finally:
 			self.steps = steps			# actual steps taken since birth
 			self.mutations = mutations	# total pairs changed by those steps
 			self.forced_mutations = forced_mutations	# pairs changed on the player's request
+			self.growth_sequence = growth_sequence	# ACGT, right after its last growth (None: never grew)
 			self._step_tokens = STEP_BURST	# rate limiting (token bucket)
 			self._step_refill = monotonic()
 
@@ -327,7 +332,7 @@ finally:
 				name=row['name'], birthdate=row['birthdate'], birthplace=row['birthplace'],
 				birth_sequence=row['birth_sequence'], current_sequence=row['current_sequence'],
 				steps=row['steps'], mutations=row['mutations'], forced_mutations=row['forced_mutations'],
-				creature_id=row['id'], symbols=row['charset'],
+				creature_id=row['id'], symbols=row['charset'], growth_sequence=row.get('growth_sequence'),
 			)
 
 		def allow_step(self):
@@ -375,7 +380,7 @@ finally:
 				super().step(grown)
 			except ForcedMutation:
 				pass
-			self.last_sequence = self.active_sequence
+			self.last_sequence = self.growth_sequence = self.active_sequence
 			return self.from_bases(base)
 
 		def save(self):
@@ -395,7 +400,7 @@ finally:
 				id=self.id, name=self.name, birthdate=self.birthdate, birthplace=self.birthplace,
 				birth_sequence=self.birth_sequence, current_sequence=self.last_sequence,
 				steps=self.steps, mutations=self.mutations, forced_mutations=self.forced_mutations,
-				charset=self.charset,
+				charset=self.charset, growth_sequence=self.growth_sequence,
 			)
 
 
@@ -1301,9 +1306,11 @@ async def grow_creature(account, creature, side):
 		return
 	base = creature.grow(side)
 	creature.save()
+	if creature.id is not None:
+		db.save_creature_growth(creature.id, creature.growth_sequence)
 	cprint(f"{account['username']!r}'s creature {creature.name!r} grew: {base} added on the {side} "
 		f"({len(creature.last_sequence)} bases)", 'green')
-	await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
+	await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic, 'just_grown': True}))
 	await broadcast_event(f"{account['username']}'s {creature.name} grew to {len(creature.last_sequence)} bases.")
 
 

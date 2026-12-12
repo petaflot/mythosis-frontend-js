@@ -5,6 +5,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	let activeCreature = null;
 	let lastRes = "";
 	let autoIntervalMs = null;
+	let resumeAfterGrowth = null;	// walk/run interval stopped by a stasis, resumed after the growth
 
 	const matrixDiv = document.getElementById('matrix');
 
@@ -191,6 +192,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 				: ` A stasis never found before: +${data.bonus} credits (${data.credits} in all).`;
 			logEvent(`${data.name}: ${data.message}${found}`);
 			if(activeCreature && data.name === activeCreature.name){
+				if(autoIntervalMs !== null){	// walking or running: resumed once it has grown (see creature_stats)
+					resumeAfterGrowth = autoIntervalMs;
+				}
 				stopAuto();	// walk, run and brute force
 				if(data.creature){	// the sequence the engine settled on, as a stasis line
 					Object.assign(activeCreature, data.creature);
@@ -198,6 +202,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					renderCreatureInfo();
 				}
 				if(data.admin_required){
+					resumeAfterGrowth = null;	// it will not grow
 					logEvent(`${data.name} has the longest genome allowed: an admin has to step in.`, 'death');
 				}
 				showGrowDialog(data.name, !!data.admin_required);
@@ -236,12 +241,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		if(data.type === 'creature_stats'){
 			if(activeCreature && data.name === activeCreature.name){
+				const justGrown = data.just_grown;	// reply to a growth (see grow_creature in serve.py)
+				delete data.just_grown;
 				Object.assign(activeCreature, data);
 				if(display){	// brute force: the sequence sent, then the step's result
 					addNewLine(display.sentLine, {sent: true});
 				}
 				addNewLine(display?.line ?? data.current_sequence, display ?? {});
 				renderCreatureInfo();
+				if(justGrown && resumeAfterGrowth !== null){	// it was walking or running before the stasis
+					const interval = resumeAfterGrowth;
+					resumeAfterGrowth = null;
+					(interval === intervalWalk ? toggleWalk : toggleRun).classList.add('active');
+					my_setInterval(interval);
+				}
 			}
 			return;
 		}
@@ -543,7 +556,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 		document.dispatchEvent(new CustomEvent('mythosis:sequence', { detail: {
 			sequence: lineDiv.dataset.sequence,
-			birth_sequence: activeCreature.birth_sequence,
+			birth_sequence: referenceSequence(),	// visualizations style mutations against it, as the matrix does
 			name: activeCreature.name,
 			symbols: CHAR_SET.join(''),
 			// matrix colour classes of each base (black-bold, white-bold, green, cyan, bold, edited), skipping the '> ' prefix
@@ -575,7 +588,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			option.onclick = (e) => {
 				e.stopPropagation();
 				charSpan.textContent = c;
-				charSpan.title = baseTitle(c, activeCreature?.birth_sequence || '', Array.from(charSpan.parentNode.children).indexOf(charSpan) - 2);	// skip the '> ' prefix
+				charSpan.title = baseTitle(c, referenceSequence(), Array.from(charSpan.parentNode.children).indexOf(charSpan) - 2, referenceLabel());	// skip the '> ' prefix
 				charSpan.classList.add('edited');
 				charPopup.style.display = 'none';
 				updateEditableLineFromSpans();
@@ -651,16 +664,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 	/*
 	 * matrix history
 	 */
+	// what bases are styled against: the first sequence of the current length (birth, or right after the last growth)
+	function referenceSequence(){
+		return activeCreature?.reference_sequence || activeCreature?.birth_sequence || '';
+	}
+	function referenceLabel(){
+		return activeCreature?.grown ? 'growth' : 'birth';
+	}
+
 	// display (brute force, see bruteReply): {sent} for the sequence sent, {reference} to colour against it instead of birth ;
 	// {stasis} for the sequence a stasis settled on
 	function addNewLine(line, display={}){
-		const reference = display.reference ?? (activeCreature?.birth_sequence || '');
+		const reference = display.reference ?? referenceSequence();
 		const lineDiv = createMatrixLine(
 			line,
 			true,
 			reference,
 			lastRes || '',
-			{sent: !!display.sent, refLabel: display.reference === undefined ? 'birth' : 'sent'}
+			{sent: !!display.sent, refLabel: display.reference === undefined ? referenceLabel() : 'sent'}
 		);
 		lineDiv.classList.toggle('stasis-line', !!display.stasis);
 
@@ -1165,7 +1186,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				addNewLine( creature.current_sequence );
 			}
 		} else {
-			lastRes = creature.birth_sequence;
+			lastRes = creature.reference_sequence || creature.birth_sequence;
 			addNewLine( creature.current_sequence );
 			currentEditableLine = 0;
 		}
