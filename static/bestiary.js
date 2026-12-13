@@ -80,6 +80,8 @@ emptyRow.innerHTML = '<td colspan="10">No creatures yet.</td>';
 
 function renderRow(c){
 	const tr = creatureRow(c);
+	tr.onmouseenter = () => highlight(c.id);
+	tr.onmouseleave = () => highlight(null);
 	const old = rows.get(c.id);
 	if(old) old.replaceWith(tr); else tbody.append(tr);
 	rows.set(c.id, tr);
@@ -88,6 +90,7 @@ function renderRow(c){
 function removeRow(id){
 	rows.get(id)?.remove();
 	rows.delete(id);
+	if(highlighted === id) highlighted = null;
 }
 
 for(const c of creatures.values()) renderRow(c);
@@ -132,12 +135,19 @@ document.getElementById('closeCreatureDialogBtn').onclick = () => {
  * globe (see globe.js), markers of a fixed size on screen:
  * - birthplaces, half the size of positions: creatures born at the same coordinates share one ; green while one
  *   of them lives, grey once all are deceased ;
- * - where each creature is now, in the hue of its avatar (no outline), darker once deceased (where it died) ;
+ * - where each creature is now, in the hue of its avatar (no outline) ;
  * - for the player's own creatures, where they were before, as recorded in this browser (see static/paths.js):
  *   smaller, the same hue, greyer the older ; and the path joining them (a faint arc over steps not recorded),
- *   the hue of its avatar at 50% saturation
+ *   the hue of its avatar at 50% saturation ;
+ * - a deceased creature's dots and path: grey (no saturation), where it died ;
+ * - the creature whose row the pointer is over: dots twice as wide, path PATH_HIGHLIGHT_WIDTH
  */
 const POSITION_SIZE = 10, BIRTHPLACE_SIZE = POSITION_SIZE / 2, TRAIL_SIZE = 6;	// pixels
+const PATH_HIGHLIGHT_WIDTH = 3;	// pixels (others: see PATH_WIDTH in globe.js)
+let highlighted = null;	// id of the creature whose row is hovered
+
+const sized = (c, size) => c.id === highlighted ? 2 * size : size;
+const saturation = (c, s) => c.dead ? 0 : s;	// the dead: grey
 
 function birthplaceMarkers(){
 	const places = new Map();	// "lat,lon" -> {lat, lon, birthplace, creatures}
@@ -161,7 +171,7 @@ function birthplaceMarkers(){
 function positionMarkers(){
 	return [...creatures.values()].filter(located).map(c => ({
 		kind: 'position', lat: c.lat, lon: c.lon, altitude: c.altitude, creature: c,
-		color: `hsl(${hueOf(c)}, 95%, ${c.dead ? 30 : 55}%)`,
+		color: `hsl(${hueOf(c)}, ${saturation(c, 95)}%, ${c.dead ? 40 : 55}%)`, size: sized(c, POSITION_SIZE),
 	}));
 }
 
@@ -178,8 +188,8 @@ const ownTrails = new Map();	// id -> trail markers (saturation: from 95% now do
 
 function trailMarkers(c, points){
 	return points.filter(p => p.step < c.steps).map(p => ({	// where it is now: its position marker
-		kind: 'trail', ...p, creature: c,
-		color: `hsl(${hueOf(c)}, ${(10 + 85 * (c.steps ? p.step / c.steps : 1)).toFixed(0)}%, 55%)`,
+		kind: 'trail', ...p, creature: c, size: sized(c, TRAIL_SIZE),
+		color: `hsl(${hueOf(c)}, ${saturation(c, 10 + 85 * (c.steps ? p.step / c.steps : 1)).toFixed(0)}%, 55%)`,
 	}));
 }
 
@@ -187,18 +197,19 @@ function drawOwnPath(c){
 	globe.clearPaths(c.id);
 	const points = ownPoints(c);
 	ownTrails.set(c.id, trailMarkers(c, points));
-	const color = `hsl(${hueOf(c)}, 50%, 55%)`;
+	const color = `hsl(${hueOf(c)}, ${saturation(c, 50)}%, 55%)`;
+	const style = {color, key: c.id, ...(c.id === highlighted ? {width: PATH_HIGHLIGHT_WIDTH} : {})};
 	let run = [];
 	points.forEach((p, i) => {
 		const prev = points[i - 1];
 		if(prev && p.step - prev.step > 1){	// a gap
-			globe.addPath(run.map(q => [q.lat, q.lon]), {color, key: c.id});
-			globe.addPath([[prev.lat, prev.lon], [p.lat, p.lon]], {color, opacity: .35, key: c.id});
+			globe.addPath(run.map(q => [q.lat, q.lon]), style);
+			globe.addPath([[prev.lat, prev.lon], [p.lat, p.lon]], {...style, opacity: .35});
 			run = [];
 		}
 		run.push(p);
 	});
-	globe.addPath(run.map(q => [q.lat, q.lon]), {color, key: c.id});
+	globe.addPath(run.map(q => [q.lat, q.lon]), style);
 }
 
 // the label of a marker of any layer
@@ -268,6 +279,16 @@ if(globe){	// facing the most crowded place first
 		const busiest = places.reduce((a, b) => b.creatures.length > a.creatures.length ? b : a);
 		globe.lookAt(busiest.lat, busiest.lon);
 	}
+}
+
+// the creature whose row is hovered stands out on the globe: its dots and path only are redrawn
+function highlight(id){
+	if(id === highlighted){
+		return;
+	}
+	const previous = highlighted;
+	highlighted = id;
+	drawGlobe([previous, id].filter(x => x !== null));
 }
 
 // a place in the table (birthplace, position): the globe turns to it, brought into view if scrolled away

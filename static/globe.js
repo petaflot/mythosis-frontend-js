@@ -322,9 +322,9 @@ export class Globe {
 	/*
 	 * a path: [[lat, lon], ...] drawn as a line on the surface, hidden behind the Earth ; consecutive points far
 	 * apart are joined along the great circle (the Earth's curve), not through it ; key: to remove it later (see
-	 * clearPaths)
+	 * clearPaths) ; width: in pixels
 	 */
-	addPath(points, {color = '#ffcc00', opacity = 1, key = null} = {}){
+	addPath(points, {color = '#ffcc00', opacity = 1, key = null, width = PATH_WIDTH} = {}){
 		const positions = [];
 		let prev = null;
 		for(const [lat, lon] of points){
@@ -342,7 +342,7 @@ export class Globe {
 		if(positions.length < 6) return;
 		const geometry = new LineGeometry();
 		geometry.setPositions(positions);
-		const line = new Line2(geometry, new LineMaterial({color, linewidth: PATH_WIDTH, transparent: opacity < 1, opacity}));
+		const line = new Line2(geometry, new LineMaterial({color, linewidth: width, transparent: opacity < 1, opacity}));
 		line.computeLineDistances();
 		line.userData.key = key;
 		this.paths.add(line);

@@ -16,7 +16,7 @@ from quart import (
 
 from random import choice, random, randrange
 from time import monotonic
-from math import log
+from math import floor, log
 import hashlib
 from copy import copy
 
@@ -428,16 +428,52 @@ finally:
 		def __repr__(self):
 			return f"<Creature:{self.name} ({self.from_bases(self.birth_sequence)})>"
 
+		def release_resources(self):
+			"""
+				it died: what its chain is made of goes back to the environment, once (the test engine, without
+				mitosis, holds none). A step that killed it never swapped its chain (see mitosis.Sequence.step):
+				it gives back what it held before
+			"""
+			if getattr(self, '_released', False) or not hasattr(self, 'ref_chain'):
+				return
+			self._released = True
+			self.environment.resource_swap(self.chain_resources(self.ref_chain), [])
+
 		@property
 		def dic(self):
-			return creature_dic(
-				id=self.id, name=self.name, birthdate=self.birthdate, birthplace=self.birthplace,
-				birth_sequence=self.birth_sequence, current_sequence=self.last_sequence,
-				steps=self.steps, mutations=self.mutations, forced_mutations=self.forced_mutations,
-				charset=self.charset, growth_sequence=self.growth_sequence,
-				birth_lat=self.birth_lat, birth_lon=self.birth_lon,
-				lat=self.lat, lon=self.lon, altitude=self.altitude,
-			)
+			return {
+				**creature_dic(
+					id=self.id, name=self.name, birthdate=self.birthdate, birthplace=self.birthplace,
+					birth_sequence=self.birth_sequence, current_sequence=self.last_sequence,
+					steps=self.steps, mutations=self.mutations, forced_mutations=self.forced_mutations,
+					charset=self.charset, growth_sequence=self.growth_sequence,
+					birth_lat=self.birth_lat, birth_lon=self.birth_lon,
+					lat=self.lat, lon=self.lon, altitude=self.altitude,
+				),
+				# now (see health) ; and what it was computed from, for the play page's health bar
+				'health': health(len(self.last_sequence), low := lowest_resource_count()),
+				'lowest_resource_count': low,
+			}
+
+
+def lowest_resource_count():
+	"""the count of the scarcest resource in the environment (None: it has none)"""
+	return min(local_environment.resource_count.values(), default=None)
+
+
+def health(genome_len, low_count):
+	"""
+		a living creature's health, in percent (an integer from 0 to 100 ; None: no resources to judge by): how
+		scarce the scarcest resource is for a genome of that length. Linear, from 1% when only one is left to 100%
+		when there are genome_len - 1 (a creature has genome_len - 1 links, see mitosis) or more ; 0% when none is
+		left (or less: counts can go negative). static/script.js computes it the same way (creatureHealth)
+	"""
+	if low_count is None:
+		return None
+	if low_count < 1:
+		return 0
+	full = max(genome_len - 1, 2)	# from 1 (1%) to full (100%)
+	return min(100, floor(1.5 + 99 * (low_count - 1) / (full - 1)))	# halves up, as Math.round in script.js
 
 
 """
@@ -484,7 +520,7 @@ def kill(creature, cause):
 	creature.save()
 	db.kill_creature(creature.id, cause)
 	live_creatures.pop(creature.id, None)
-	# TODO/NOTE put corpse resources back into the environment? (see mitosis.chose_environmental)
+	creature.release_resources()	# back into the environment (starved or slaughtered alike)
 
 def slaughter(user_id, name, cause):
 	"""kill one of the user's living creatures on purpose ; returns False if it has no living creature by that name"""
@@ -1563,6 +1599,9 @@ async def run_step(account, creature, sequence, score):
 			'score': score,
 			**creature_dic(**db.get_creature(account['id'], creature.name)),
 		}))
+		# a creature starved: the others slow down, whoever plays them (see broadcast_halt)
+		await broadcast_halt(f"{account['username']}'s {creature.name} died for lack of resources: "
+			"walking creatures stop, running ones slow to a walk.")
 	except StasisAchieved as e:
 		cprint(f"{account['username']!r}'s creature {creature.name!r} reached stasis ({e.seq}) ; previous sequence was "
 			f"{'a forced one' if forced else creature.previous_sequence}", 'green')
@@ -1621,6 +1660,19 @@ def admin_log(text):
 async def broadcast_event(text):
 	"""a line in every connected player's Mythic events"""
 	message = json_dumps({'type': 'mythic_event', 'text': text})
+	for client in list(connected_clients):
+		try:
+			await client.send(message)
+		except Exception as e:
+			print(f"Failed to send message to a client: {e}")
+			connected_clients.discard(client)
+
+async def broadcast_halt(text):
+	"""
+		every connected play page slows its creature down (see 'halt' in static/script.js): walking stops, running
+		becomes walking ; steps one at a time go on
+	"""
+	message = json_dumps({'type': 'halt', 'text': text})
 	for client in list(connected_clients):
 		try:
 			await client.send(message)

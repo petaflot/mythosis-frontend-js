@@ -227,7 +227,8 @@ div.health .deceased-label {
 }
 
 div#health_ok {
-	width: 70%;	/* TODO */
+	width: 0;	/* the creature's health (see renderHealth in script.js) */
+	transition: width .3s;
 	background-color: #55ff00;
 	overflow: hidden;
 }
@@ -812,4 +813,52 @@ button.place-link:hover {
 .place-picker-choice {
 	margin: 0;
 	min-height: 1.2em;
+}
+
+/* Bestiary: the page fills the window ; the globe stays in view, the table scrolls under its own header row */
+body.bestiary-page {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	overflow: hidden;
+}
+body.bestiary-page #header {
+	flex: none;
+}
+body.bestiary-page .content {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+body.bestiary-page .content > * {
+	flex: none;
+}
+body.bestiary-page .globe {
+	height: min(480px, 50vh);
+}
+body.bestiary-page .content > .bestiary-table {
+	flex: 1;
+	min-height: 6em;
+	overflow: auto;
+}
+.bestiary-table table {
+	border-collapse: separate;	/* sticky header cells keep their borders */
+	border-spacing: 0;
+}
+.bestiary-table th,
+.bestiary-table td {
+	border-width: 0 1px 1px 0;	/* separate borders would double up: each cell draws its right and bottom edge */
+}
+.bestiary-table tr > :first-child {
+	border-left-width: 1px;
+}
+.bestiary-table thead th {
+	border-top-width: 1px;
+}
+.bestiary-table thead th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: #000;
 }

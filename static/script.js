@@ -137,6 +137,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		creatureInfoBody.innerHTML = activeCreature ?
 			`<div class="creature-card${dead ? ' dead' : ''}">${creatureIcon(activeCreature)}<div class="creature-details">${creatureInfoTable(activeCreature)}</div></div>` : '';
 		hook('infoRendered', activeCreature);
+		renderHealth();
 
 		// a deceased creature can be looked at (matrix, visualization) but not stepped nor edited
 		document.body.classList.toggle('creature-dead', dead);
@@ -148,6 +149,46 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if(dead){
 			stopAuto();
 			charPopup.style.display = 'none';
+		}
+	}
+
+	/*
+	 * health: how scarce the environment's scarcest resource is for the creature's genome length, as health() in
+	 * serve.py: 1% when one is left, 100% from genome length - 1 up, 0% when none ; null: unknown
+	 */
+	let lowestResourceCount = null;	// from the environment broadcasts (resource_min)
+
+	function creatureHealth(genomeLen, lowCount){
+		if(lowCount === null || lowCount === undefined){
+			return null;
+		}
+		if(lowCount < 1){
+			return 0;
+		}
+		const full = Math.max(genomeLen - 1, 2);
+		return Math.min(100, Math.round(1 + 99 * (lowCount - 1) / (full - 1)));
+	}
+
+	function renderHealth(){
+		const bar = document.getElementById('health_ok');
+		const box = bar.parentElement;
+		const genomeLen = activeCreature?.current_sequence?.length ?? activeCreature?.genome_len;
+		const health = !activeCreature ? null
+			: creatureHealth(genomeLen, lowestResourceCount ?? activeCreature.lowest_resource_count);
+		bar.style.width = `${health ?? 0}%`;
+		box.title = health === null ? 'Health: unknown' :
+			`Health: ${health}% (the scarcest resource has ${lowestResourceCount ?? activeCreature.lowest_resource_count} left ; ${genomeLen - 1} or more is full health for ${genomeLen} bases)`;
+	}
+
+	// after a death (see 'halt'): walking stops, running becomes walking ; so does a walk or run resumed after a growth
+	function slowDown(){
+		resumeAfterGrowth = resumeAfterGrowth === intervalRun ? intervalWalk : null;
+		if(autoIntervalMs === intervalRun){
+			my_setInterval(intervalWalk);
+			toggleRun.classList.remove('active');
+			toggleWalk.classList.add('active');
+		} else {
+			stopAuto();	// walking, or what an extension does (brute force)
 		}
 	}
 
@@ -295,6 +336,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 			return;
 		}
 
+		if(data.type === 'halt'){	// a creature died, somewhere: walkers stop, runners slow to a walk (see serve.py)
+			slowDown();
+			logEvent(data.text, 'death');
+			return;
+		}
+
 		if(data.type === 'creature_died'){
 			refreshPlayerStats();
 			logEvent(data.message || `${data.name} has died.`, 'death');
@@ -328,6 +375,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 					refreshPlayerStats();
 				}
 				Object.assign(activeCreature, data);
+				if(data.lowest_resource_count !== undefined){	// fresher than the last environment broadcast
+					lowestResourceCount = data.lowest_resource_count;
+				}
 				recordPath(activeCreature);	// after a step: where it went
 				if(display){	// an extension's: the sequence sent, then the step's result
 					addNewLine(display.sentLine, {sent: true});
@@ -372,6 +422,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 
 		{	// environment stats (broadcast has no 'type' field yet)
+			lowestResourceCount = data.resource_min ?? null;
+			renderHealth();
 			//console.log("Environment stats:", data.resources_total, data.resource_min, data.resource_max, data.resources_mean, data.resources_stdev, data.resources_median, data.bucket_value);
 			// TODO env_update: counter since last update
 			environmentBody.innerHTML =

@@ -3,6 +3,8 @@
 
 
 
+{% block body_class %}page bestiary-page{% endblock %}
+
 {% block content %}
 <h2>Bestiary (<span id="creatureCount">{{ creatures|length }}</span>)</h2>
 <p>
@@ -27,6 +29,8 @@
 </p>
 
 <!-- sortable: click a header (again to reverse) ; ties keep the previous order, so sorts chain (see sortable.js) -->
+<!-- the table scrolls, the globe above it stays in view (see .bestiary-page in style.css) -->
+<div class="bestiary-table">
 <table class="admin-table sortable" id="creaturesTable">
 	<thead>
 		<tr>
@@ -38,6 +42,7 @@
 	<!-- rows: see static/bestiary.js (they change live) -->
 	</tbody>
 </table>
+</div>
 
 <!-- one creature of the bestiary: details (and, for an admin, slaughter or destroy) -->
 <div id="creatureDialog" class="dialog hidden">

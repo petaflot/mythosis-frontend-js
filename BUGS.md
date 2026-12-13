@@ -9,3 +9,11 @@ Known side effects:
 Something I noticed in the original matchmaker, which I kept as is: the check that decides whether another round is needed only looks at the first link. It compares chain[0] with its pruned copy:
 - if the first link changed, another round runs;
 - if not, it returns the old chain, dropping whatever pruning happened at the other links in that round.
+
+
+I found one related (deaths return resources to the environment) leak and left it alone, since the Environment is still unfinished. In four places a creature is dropped from memory without dying:
+- after a server error during a step or a growth;
+- when an admin changes a player's bases;
+- when god mode sets a sequence.
+
+Its resources are not given back. When the creature is used again it is rebuilt from the database and takes its resources from the environment a second time, so each such event removes about one genome's worth of resources for good. The fix would be a call to release_resources() before each of those drops. Should I add it?
