@@ -1,5 +1,5 @@
 // vim: noet ts=4 number
-// sortable tables (admin page, god mode resource table)
+// sortable tables (admin page, discoveries, ...): see makeSortable
 
 /*
  * sortable table: a click on a header sorts by that column, a second click reverses it.

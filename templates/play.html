@@ -5,6 +5,7 @@
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='matrix.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='infobox.css') }}">
+{% if is_god %}<link rel="stylesheet" href="{{ url_for('god_file', filename='god.css') }}">{% endif %}
 {% endblock %}
 
 {% block menu_items %}
@@ -18,7 +19,7 @@
 	<button id="nextBtn">Take step</button>
 	<button id="walkBtn">Walk</button>
 	<button id="runBtn">Run</button>
-	{% if is_god %}<button id="bruteBtn" title="God mode: force the next sequence in order, take a step, again until stasis">Brute force</button>{% endif %}
+	{% if is_god %}<button id="bruteBtn" title="Force the next sequence in order, take a step, again until stasis">Brute force</button>{% endif %}
 {% endblock %}
 
 {% block body %}
@@ -26,6 +27,10 @@
 	<div id="matrix"></div>
 
 	<div id="sidebar">
+		<div class="infobox" id="sidebar_player">	<!-- see refreshPlayerStats in script.js -->
+			<div class="infobox-title"><h1 class="infobox">Player statistics<span class="collapsed-only" id="playerScoreTitle"></span></h1></div>
+			<div class="infobox-body" id="playerStatsBody"></div>
+		</div>
 		<div class="infobox" id="sidebar_1">
 			<div class="infobox-title"><h1 class="infobox" id="creatureInfoTitle">No creature loaded</h1></div>
 			<div class="infobox-body" id="creatureInfoBody"></div>
@@ -59,7 +64,7 @@
 			</div>
 		</div>
 		{% if is_god %}
-		<!-- god mode only (the server refuses the data to everyone else) ; see static/god.js -->
+		<!-- god mode only, like the data and the scripts (see god_file in serve.py) ; see god/resources.js -->
 		<div class="infobox god-box" id="sidebar_god">
 			<div class="infobox-title">
 				<h1 class="infobox">Resource history <small>(god mode)</small></h1>
@@ -102,7 +107,7 @@
 			</div>
 		</div>
 		<div class="infobox" id="sidebar_3" style="height: 100%;"> <!-- real-time of ie. who dies, goes into stasis.. -->
-			<div class="infobox-title"><h1 class="infobox">Mythic events (TODO)</h1></div>
+			<div class="infobox-title"><h1 class="infobox">Mythic events</h1></div>
 			<div class="infobox-body"></div>
 		</div>
 	</div>
@@ -157,6 +162,7 @@
 <div id="growDialog" class="dialog hidden">
 	<div class="dialog-content">
 		<h2>Stasis achieved!</h2>
+		<p id="growDiscovery"></p>
 
 		<p id="growText"></p>
 
@@ -164,6 +170,17 @@
 			<button id="growLeftBtn" class="grow-choice">Add a base on the left</button>
 			<button id="growRightBtn" class="grow-choice">Add a base on the right</button>
 			<button id="growOkBtn" class="grow-admin">OK</button>
+		</div>
+	</div>
+</div>
+
+<!-- a step refused: the player's score is short of its cost (see step_creature in serve.py) -->
+<div id="scoreDialog" class="dialog hidden">
+	<div class="dialog-content">
+		<h2>Not enough score</h2>
+		<p id="scoreText"></p>
+		<div class="dialog-buttons">
+			<button id="scoreOkBtn">OK</button>
 		</div>
 	</div>
 </div>
@@ -188,7 +205,6 @@
 	const MAX_CREATURES = {{ max_creatures|int }};
 	const CAN_DESTROY = {{ 'true' if can_destroy else 'false' }};	// enforced by the server too
 	const CAN_SLAUGHTER = {{ 'true' if can_slaughter else 'false' }};	// enforced by the server too
-	const IS_GOD = {{ 'true' if is_god else 'false' }};	// enforced by the server too
 	const STEPS_PER_SECOND = {{ steps_per_second|tojson }};	// server-side rate limit (serve.py --steps-per-second)
 	const CHARSET = {{ charset|tojson }};	// the account's bases, in the roles of A, C, G, T (see db.py)
 </script>
@@ -199,7 +215,8 @@
 <script src="{{ url_for('static', filename='env_chart.js') }}"></script>
 {% if is_god %}
 <script src="{{ url_for('static', filename='sortable.js') }}"></script>
-<script src="{{ url_for('static', filename='god.js') }}"></script>
+<script src="{{ url_for('god_file', filename='resources.js') }}"></script>
+<script src="{{ url_for('god_file', filename='play.js') }}"></script>	<!-- before the page is ready: see "extensions" in script.js -->
 {% endif %}
 <!--script src="{{ url_for('static', filename='extras.js') }}"></script-->
 {% endblock %}

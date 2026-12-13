@@ -60,13 +60,12 @@ function creatureInfoTable(creature){
 		: "";
 	return "<table class='infobox'>"+
 			death+
-			"<tr><td>Birthdate</td><td>"+escapeHtml(creature.birthdate)+"</td></tr>"+
+			"<tr><td>Genome length</td><td>"+escapeHtml(creature.chromosomes ?? 1)+" x "+escapeHtml(len)+"</td></tr>"+
 			"<tr><td>Birthplace</td><td>"+escapeHtml(creature.birthplace)+"</td></tr>"+
 			"<tr><td>Creature age</td><td>"+creatureAge(creature.birthdate)+"</td></tr>"+
-			"<tr><td>Genome length</td><td>"+escapeHtml(creature.chromosomes ?? 1)+" x "+escapeHtml(len)+"</td></tr>"+
+			"<tr><td>Birthdate</td><td>"+escapeHtml(creature.birthdate)+"</td></tr>"+
 			"<tr><td>Lifetime step count</td><td>"+escapeHtml(creature.steps ?? 'n/c')+"</td></tr>"+
 			"<tr><td>Total mutation count</td><td>"+escapeHtml(creature.mutations ?? 'n/c')+"</td></tr>"+
-			"<tr><td>Relative mutation count</td><td>"+escapeHtml(creature.relative_mutations ?? 'n/c')+"</td></tr>"+
 			"<tr><td>Forced mutation count</td><td>"+escapeHtml(creature.forced_mutations ?? 'n/c')+"</td></tr>"+
 		"</table>";
 }
@@ -140,4 +139,40 @@ function fillAges(root=document){
 	root.querySelectorAll('[data-birthdate]').forEach(el => {
 		el.textContent = creatureAge(el.dataset.birthdate);
 	});
+}
+
+/*
+ * admins may always slaughter the living and destroy the deceased, whatever their own account's settings
+ */
+function addAdminAction(div, creature, ownerId, onDone){
+	const [label, action, question] = creature.dead ?
+		['Destroy', 'destroy', `Destroy ${creature.name} for good? This cannot be undone.`] :
+		['Slaughter', 'slaughter', `Slaughter ${creature.name}? It will go to the Pet Sematary.`];
+	const actions = document.createElement('div');
+	actions.className = 'corpse-actions';
+	const btn = document.createElement('button');
+	btn.textContent = label;
+	const error = document.createElement('span');
+	error.className = 'form-error';
+
+	btn.onclick = async () => {
+		if(!confirm(question)){
+			return;
+		}
+		error.textContent = '';
+		const resp = await fetch(`/api/admin/users/${ownerId}/creatures/${action}`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name: creature.name }),
+		});
+		const result = await resp.json().catch(() => ({}));
+		if(!resp.ok){
+			error.textContent = result.error || `${action} failed (${resp.status})`;
+			return;
+		}
+		await onDone();
+	};
+
+	actions.append(btn, error);
+	div.querySelector('.creature-details').appendChild(actions);
 }

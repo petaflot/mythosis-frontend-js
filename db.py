@@ -21,6 +21,8 @@ from os import environ, path
 from datetime import datetime, timedelta, timezone
 
 DB_PATH = environ.get("MYTHOSIS_DB", path.join(path.dirname(path.abspath(__file__)), "mythosis.db"))
+# score of a new account: steps cost score (see spend_score), stasis discoveries earn some (see record_stasis)
+START_SCORE = int(environ.get("MYTHOSIS_START_SCORE", 1000))
 
 SESSION_TTL_REMEMBER = timedelta(days=30)
 SESSION_TTL_DEFAULT = timedelta(days=1)
@@ -28,9 +30,9 @@ SESSION_TTL_DEFAULT = timedelta(days=1)
 """
 	A charset is the 4 bases of a user's creatures, in the roles of A, C, G, T:
 	[0]–[3] and [1]–[2] pair up (like A–T and C–G), [0],[2] are alike (purines) and so are [1],[3].
-	The default is the Silicic Nucleic Acid of index.html: Q–S and R–T pair up.
+	The default is the Silicic Nucleic Acid of index.html: R–T and S–Q pair up.
 """
-DEFAULT_CHARSET = 'QRTS'
+DEFAULT_CHARSET = 'RSQT'
 
 """
 	PACKED SEQUENCES: 2 bits per base, its index in BASES ; 4 bases per byte, little-endian:
@@ -81,7 +83,26 @@ def charset_error(charset):
 		return "bases must be visible characters (no spaces)"
 	return None
 
-SCHEMA = """
+# stasis discoveries: each path (previous sequence -> stasis sequence) and its first finder ; a stasis sequence
+# reached from itself or after a forced edit (no previous sequence: empty, length 0) is only recorded if it was never found.
+# Later finds are not recorded
+STASIS_DISCOVERIES = """
+CREATE TABLE IF NOT EXISTS stasis_discoveries (
+	id					INTEGER PRIMARY KEY,
+	stasis_sequence		BLOB NOT NULL,	-- packed, see pack()
+	stasis_len			INTEGER NOT NULL,
+	previous_sequence	BLOB NOT NULL,	-- packed: the sequence the step started from (empty: none)
+	previous_len		INTEGER NOT NULL,
+	user_id				INTEGER REFERENCES users(id) ON DELETE SET NULL,	-- first finder
+	creature_id			INTEGER REFERENCES creatures(id) ON DELETE SET NULL,
+	bonus				INTEGER NOT NULL DEFAULT 0,	-- credits the finder got for it
+	forced				INTEGER NOT NULL DEFAULT 0,	-- found by a step right after a forced edit (no previous sequence kept)
+	found_at			TEXT NOT NULL,
+	UNIQUE (stasis_sequence, stasis_len, previous_sequence, previous_len)
+);
+"""
+
+SCHEMA = STASIS_DISCOVERIES + """
 CREATE TABLE IF NOT EXISTS users (
 	id				INTEGER PRIMARY KEY,
 	username		TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -91,8 +112,12 @@ CREATE TABLE IF NOT EXISTS users (
 	can_destroy		INTEGER NOT NULL DEFAULT 0,	-- may destroy (delete for good) dead creatures
 	can_slaughter	INTEGER NOT NULL DEFAULT 0,	-- may kill own living creatures (they go to the Sematary)
 	is_god			INTEGER NOT NULL DEFAULT 0,	-- god mode (independent of is_admin): resource history, free resource edits
-	charset			TEXT NOT NULL DEFAULT 'QRTS',	-- bases of the user's creatures, see DEFAULT_CHARSET
+	charset			TEXT NOT NULL DEFAULT 'RSQT',	-- bases of the user's creatures, see DEFAULT_CHARSET
 	credits			INTEGER NOT NULL DEFAULT 0,	-- game credits (see rules.html) ; stasis discoveries earn some
+	score			INTEGER NOT NULL DEFAULT 0,	-- earned by stasis discoveries, spent by steps (see START_SCORE)
+	first_name		TEXT,
+	last_name		TEXT,
+	email			TEXT,
 	created_at		TEXT NOT NULL
 );
 
@@ -124,17 +149,6 @@ CREATE TABLE IF NOT EXISTS creatures (
 	UNIQUE (user_id, name)
 );
 
--- stasis discoveries: each stasis sequence reached, and its first finder ; later finds are not recorded
-CREATE TABLE IF NOT EXISTS stasis_discoveries (
-	id					INTEGER PRIMARY KEY,
-	stasis_sequence		BLOB NOT NULL,	-- packed, see pack()
-	stasis_len			INTEGER NOT NULL,
-	user_id				INTEGER REFERENCES users(id) ON DELETE SET NULL,	-- first finder
-	creature_id			INTEGER REFERENCES creatures(id) ON DELETE SET NULL,
-	bonus				INTEGER NOT NULL DEFAULT 0,	-- credits the finder got for it
-	found_at			TEXT NOT NULL,
-	UNIQUE (stasis_sequence, stasis_len)
-);
 
 -- every stasis sequence each creature reached (a creature in stasis may grow from its current one)
 CREATE TABLE IF NOT EXISTS creature_stasis (
@@ -149,35 +163,23 @@ CREATE TABLE IF NOT EXISTS creature_stasis (
 
 _conn = None
 
-def _migrate(c):
-	"""bring databases created by older versions up to SCHEMA"""
-	columns = {row['name'] for row in c.execute("PRAGMA table_info(creatures)")}
-	for name, decl in (
-		('mutations', "INTEGER NOT NULL DEFAULT 0"),
-		('died_at', "TEXT"),
-		('death_cause', "TEXT"),
-		('growth_sequence', "BLOB"),
-		('growth_len', "INTEGER"),
-	):
-		if name not in columns:
-			c.execute(f"ALTER TABLE creatures ADD COLUMN {name} {decl}")
-	if 'buried_at' in columns:	# burying was a separate step: the deceased now go straight to the Sematary
-		c.execute("ALTER TABLE creatures DROP COLUMN buried_at")
-	user_columns = {row['name'] for row in c.execute("PRAGMA table_info(users)")}
-	if 'can_destroy' not in user_columns:
-		# accounts created before this setting existed keep the ability to clear their corpses
-		c.execute("ALTER TABLE users ADD COLUMN can_destroy INTEGER NOT NULL DEFAULT 0")
-		c.execute("UPDATE users SET can_destroy = 1")
-	if 'can_slaughter' not in user_columns:
-		c.execute("ALTER TABLE users ADD COLUMN can_slaughter INTEGER NOT NULL DEFAULT 0")
-	if 'is_god' not in user_columns:
-		c.execute("ALTER TABLE users ADD COLUMN is_god INTEGER NOT NULL DEFAULT 0")
-	if 'charset' not in user_columns:
-		c.execute(f"ALTER TABLE users ADD COLUMN charset TEXT NOT NULL DEFAULT '{DEFAULT_CHARSET}'")
-	if 'credits' not in user_columns:
-		c.execute("ALTER TABLE users ADD COLUMN credits INTEGER NOT NULL DEFAULT 0")
-	# NOTE creatures stored as text (before packed sequences) are not converted: start from a new database
-	c.commit()
+def schema_problems(c):
+	"""
+		what an existing database lacks compared to SCHEMA (tables, columns), as readable lines ; empty when up to date.
+		Older databases are brought up to date by hand: python migrate.py (see there)
+	"""
+	ref = sqlite3.connect(":memory:")
+	ref.executescript(SCHEMA)
+	problems = []
+	for (table,) in ref.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
+		have = {row[1] for row in c.execute(f"PRAGMA table_info({table})")}
+		want = [row[1] for row in ref.execute(f"PRAGMA table_info({table})")]
+		if not have:
+			problems.append(f"table {table} is missing")
+		elif missing := [col for col in want if col not in have]:
+			problems.append(f"table {table} lacks {', '.join(missing)}")
+	ref.close()
+	return problems
 
 def _now():
 	return datetime.now(timezone.utc)
@@ -189,8 +191,10 @@ def conn():
 		_conn = sqlite3.connect(DB_PATH)
 		_conn.row_factory = sqlite3.Row
 		_conn.execute("PRAGMA foreign_keys = ON")
-		_conn.executescript(SCHEMA)
-		_migrate(_conn)
+		_conn.executescript(SCHEMA)	# a new database ; tables that exist already are left as they are
+		if problems := schema_problems(_conn):
+			import sys
+			print(f"WARNING: {DB_PATH} is out of date ({' ; '.join(problems)}): run python migrate.py", file=sys.stderr)
 	return _conn
 
 
@@ -217,13 +221,15 @@ def check_password(password, stored):
 """
 	USERS
 """
-def create_user(username, password, max_creatures=1, is_admin=False, can_destroy=False, can_slaughter=False, charset=None, is_god=False):
+def create_user(username, password, max_creatures=1, is_admin=False, can_destroy=False, can_slaughter=False, charset=None, is_god=False,
+		first_name=None, last_name=None, email=None):
 	"""returns the new user id ; raises sqlite3.IntegrityError if the username is taken ; charset=None: random"""
 	with conn() as c:
 		cur = c.execute(
-			"INSERT INTO users (username, password_hash, is_admin, max_creatures, can_destroy, can_slaughter, is_god, charset, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO users (username, password_hash, is_admin, max_creatures, can_destroy, can_slaughter, is_god, charset, score, "
+			"first_name, last_name, email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			(username, hash_password(password), int(bool(is_admin)), int(max_creatures), int(bool(can_destroy)), int(bool(can_slaughter)),
-				int(bool(is_god)), charset or random_charset(), _now().isoformat()),
+				int(bool(is_god)), charset or random_charset(), START_SCORE, first_name, last_name, email, _now().isoformat()),
 		)
 		return cur.lastrowid
 
@@ -261,6 +267,16 @@ def set_charset(user_id, charset):
 	"""give an account other bases ; stored genomes don't depend on them"""
 	with conn() as c:
 		c.execute("UPDATE users SET charset = ? WHERE id = ?", (charset, user_id))
+
+def set_score(user_id, score):
+	"""god mode: an account's score, whatever it earned and spent"""
+	with conn() as c:
+		c.execute("UPDATE users SET score = ? WHERE id = ?", (int(score), user_id))
+
+def set_max_creatures(user_id, max_creatures):
+	"""god mode: an account's creature limit ; living creatures past it stay, only new ones are refused"""
+	with conn() as c:
+		c.execute("UPDATE users SET max_creatures = ? WHERE id = ?", (int(max_creatures), user_id))
 
 def admin_exists():
 	return conn().execute("SELECT 1 FROM users WHERE is_admin = 1 LIMIT 1").fetchone() is not None
@@ -337,6 +353,30 @@ def list_deceased(user_id):
 	"""the user's Sematary, most recent death first"""
 	return _creatures(conn().execute(f"{_CREATURES} WHERE c.user_id = ? AND c.died_at IS NOT NULL ORDER BY c.died_at DESC, c.id DESC", (user_id,)))
 
+def player_stats(user_id):
+	"""
+		a player's statistics: living creatures and their genome lengths, size of the Sematary, longest genome ever
+		(the deceased included), stasis discoveries, and score (earned by discoveries, spent by steps: see users.score)
+	"""
+	c = conn()
+	lengths = [row[0] for row in c.execute(f"SELECT genome_len FROM creatures WHERE user_id = ? AND {COUNTED}", (user_id,))]
+	deceased, longest = c.execute(
+		"SELECT COALESCE(SUM(died_at IS NOT NULL), 0), MAX(genome_len) FROM creatures WHERE user_id = ?", (user_id,)).fetchone()
+	discoveries = c.execute("SELECT COUNT(*) FROM stasis_discoveries WHERE user_id = ?", (user_id,)).fetchone()[0]
+	score = get_score(user_id)
+	return {
+		"creatures": len(lengths),
+		"deceased": deceased,
+		"genome_len": {
+			"min": min(lengths, default=None),
+			"max": max(lengths, default=None),
+			"mean": sum(lengths) / len(lengths) if lengths else None,
+			"longest_ever": longest,
+		},
+		"score": score,
+		"discoveries": discoveries,
+	}
+
 def get_creature(user_id, name):
 	"""one of the user's creatures by name, or None"""
 	return _creature(conn().execute(f"{_CREATURES} WHERE c.user_id = ? AND c.name = ?", (user_id, name)).fetchone())
@@ -398,23 +438,60 @@ def kill_creature(creature_id, cause):
 		)
 		return cur.rowcount == 1
 
-def record_stasis(stasis_sequence, user_id, creature_id, bonus):
+def record_stasis(stasis_sequence, previous_sequence, user_id, creature_id, stasis_bonus, path_bonus, forced=False, forced_bonus=0):
 	"""
-		a step reached stasis_sequence (in BASES) ; only its first finder is recorded and earns bonus.
-		Returns {"new_stasis", "bonus", "credits" (the user's balance)}
+		a step from previous_sequence reached stasis_sequence (both in BASES) ; first finders only:
+		- a stasis sequence never found: stasis_bonus (its first path gets no path_bonus on top) ;
+		- a path (previous -> stasis) never found to a stasis sequence already found: path_bonus ;
+		  a stasis sequence reached from itself is no path ;
+		- forced (the step came right after a forced edit): only a stasis sequence never found is recorded, without
+		  its path, for forced_bonus ; anything else is neither recorded nor scored.
+		The bonus goes to both the finder's credits and score.
+		Returns {"new_stasis", "new_path", "bonus", "credits", "score"}
 	"""
+	if previous_sequence == stasis_sequence or forced:
+		previous_sequence = ''
+	stasis, previous = pack(stasis_sequence), pack(previous_sequence)
 	with conn() as c:
-		cur = c.execute("""
-			INSERT OR IGNORE INTO stasis_discoveries (stasis_sequence, stasis_len, user_id, creature_id, bonus, found_at)
-			VALUES (?, ?, ?, ?, ?, ?)
-		""", (pack(stasis_sequence), len(stasis_sequence), user_id, creature_id, bonus, _now().isoformat()))
-		new_stasis = cur.rowcount == 1
-		if not new_stasis:
-			bonus = 0
-		elif bonus:
-			c.execute("UPDATE users SET credits = credits + ? WHERE id = ?", (bonus, user_id))
-		row = c.execute("SELECT credits FROM users WHERE id = ?", (user_id,)).fetchone()
-		return {"new_stasis": new_stasis, "bonus": bonus, "credits": row['credits'] if row else None}
+		new_stasis = c.execute("SELECT 1 FROM stasis_discoveries WHERE stasis_sequence = ? AND stasis_len = ?",
+			(stasis, len(stasis_sequence))).fetchone() is None
+		new_path, bonus = False, 0
+		if new_stasis:
+			bonus = forced_bonus if forced else stasis_bonus
+		elif previous_sequence:
+			new_path, bonus = True, path_bonus
+		if new_stasis or new_path:	# a stasis already found, reached from itself or after a forced edit: nothing new
+			cur = c.execute("""
+				INSERT OR IGNORE INTO stasis_discoveries (stasis_sequence, stasis_len, previous_sequence, previous_len,
+					user_id, creature_id, bonus, forced, found_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			""", (stasis, len(stasis_sequence), previous, len(previous_sequence), user_id, creature_id, bonus,
+				int(forced), _now().isoformat()))
+			if cur.rowcount != 1:	# that path was found already
+				new_path, bonus = False, 0
+		if bonus:
+			c.execute("UPDATE users SET credits = credits + ?, score = score + ? WHERE id = ?", (bonus, bonus, user_id))
+		row = c.execute("SELECT credits, score FROM users WHERE id = ?", (user_id,)).fetchone()
+		return {"new_stasis": new_stasis, "new_path": new_path, "bonus": bonus,
+			"credits": row['credits'] if row else None, "score": row['score'] if row else None}
+
+def spend_score(user_id, cost):
+	"""takes cost from the user's score if they have that much: returns their score after it, or None (nothing taken)"""
+	with conn() as c:
+		if c.execute("UPDATE users SET score = score - ? WHERE id = ? AND score >= ?", (cost, user_id, cost)).rowcount != 1:
+			return None
+		return c.execute("SELECT score FROM users WHERE id = ?", (user_id,)).fetchone()['score']
+
+def refund_score(user_id, amount):
+	"""gives back what spend_score took (a step that failed on the server) ; returns the score after it"""
+	with conn() as c:
+		c.execute("UPDATE users SET score = score + ? WHERE id = ?", (amount, user_id))
+		row = c.execute("SELECT score FROM users WHERE id = ?", (user_id,)).fetchone()
+		return row['score'] if row else None
+
+def get_score(user_id):
+	row = conn().execute("SELECT score FROM users WHERE id = ?", (user_id,)).fetchone()
+	return row['score'] if row else None
 
 def record_creature_stasis(creature_id, stasis_sequence):
 	"""a creature reached stasis_sequence (in BASES) ; returns True the first time it did"""
@@ -433,19 +510,21 @@ def creature_reached_stasis(creature_id, sequence):
 	).fetchone() is not None
 
 def list_stasis_discoveries():
-	"""every stasis discovery, newest first: dicts with the stasis sequence (BASES), the finder's username
-	(None once the account is gone), their score (stasis sequences found, in all), the creature and found_at"""
+	"""every stasis discovery, newest first: dicts with the stasis and previous sequences (BASES ; previous None if
+	reached from itself), the finder's username (None once the account is gone), the score (the credits the finder
+	got for it, see record_stasis), the creature, forced (found right after a forced edit) and found_at"""
 	rows = conn().execute("""
-		SELECT s.*, u.username,
-			(SELECT COUNT(*) FROM stasis_discoveries s2 WHERE s2.user_id = s.user_id) AS score
+		SELECT s.*, u.username
 		FROM stasis_discoveries s LEFT JOIN users u ON u.id = s.user_id
 		ORDER BY s.found_at DESC, s.id DESC
 	""").fetchall()
 	return [{
 		"stasis_sequence": unpack(row['stasis_sequence'], row['stasis_len']),
+		"previous_sequence": unpack(row['previous_sequence'], row['previous_len']) or None,
+		"forced": bool(row['forced']),
 		"username": row['username'],
 		"creature_id": row['creature_id'],	# None once the creature is destroyed
-		"score": row['score'] if row['username'] is not None else None,
+		"score": row['bonus'],
 		"found_at": row['found_at'],
 	} for row in rows]
 

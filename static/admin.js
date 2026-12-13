@@ -1,6 +1,6 @@
 // vim: noet ts=4 number
-// admin page: sortable tables, a creature's details and actions (slaughter, destroy),
-// an account's creatures and creature creation regardless of quota
+// admin page: sortable accounts table, an account's creatures and their actions (see addAdminAction in creatures.js),
+// creature creation regardless of quota
 
 document.addEventListener("DOMContentLoaded", () => {
 	const dialog = document.getElementById('userCreaturesDialog');
@@ -15,35 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
 	let userId = null;
 	let changed = false;	// reload the page tables when the dialog closes
 
-	fillAges();
-	// age column: sorted by age, i.e. by birthdate, the youngest first
-	document.querySelectorAll('#creaturesTable [data-birthdate]').forEach(td => {
-		td.dataset.sort = -Date.parse(td.dataset.birthdate) || 0;
-	});
 	document.querySelectorAll('table.sortable').forEach(table => makeSortable(table, `admin-sort:${table.id}`));	// see sortable.js
-
-	/*
-	 * creatures table: a creature's name opens its details and actions
-	 */
-	const creatureDialog = document.getElementById('creatureDialog');
-	const creatureDialogTitle = document.getElementById('creatureDialogTitle');
-	const creatureDialogBody = document.getElementById('creatureDialogBody');
-
-	document.querySelectorAll('.creature-link').forEach(link => {
-		link.onclick = (e) => {
-			e.preventDefault();
-			const creature = CREATURES[Number(link.dataset.index)];
-			creatureDialogTitle.textContent = `${creature.name} (${creature.owner})`;
-			const div = creatureEntry(creature);
-			addAdminAction(div, creature, creature.user_id, () => window.location.reload());
-			creatureDialogBody.replaceChildren(div);
-			creatureDialog.classList.remove('hidden');
-		};
-	});
-
-	document.getElementById('closeCreatureDialogBtn').onclick = () => {
-		creatureDialog.classList.add('hidden');
-	};
 
 	async function showCreatures(){
 		const resp = await fetch(`/api/admin/users/${userId}/creatures`);
@@ -66,42 +38,6 @@ document.addEventListener("DOMContentLoaded", () => {
 			});
 			list.appendChild(div);
 		});
-	}
-
-	/*
-	 * admins may always slaughter the living and destroy the deceased, whatever their own account's settings
-	 */
-	function addAdminAction(div, creature, ownerId, onDone){
-		const [label, action, question] = creature.dead ?
-			['Destroy', 'destroy', `Destroy ${creature.name} for good? This cannot be undone.`] :
-			['Slaughter', 'slaughter', `Slaughter ${creature.name}? It will go to the Pet Sematary.`];
-		const actions = document.createElement('div');
-		actions.className = 'corpse-actions';
-		const btn = document.createElement('button');
-		btn.textContent = label;
-		const error = document.createElement('span');
-		error.className = 'form-error';
-
-		btn.onclick = async () => {
-			if(!confirm(question)){
-				return;
-			}
-			error.textContent = '';
-			const resp = await fetch(`/api/admin/users/${ownerId}/creatures/${action}`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ name: creature.name }),
-			});
-			const result = await resp.json().catch(() => ({}));
-			if(!resp.ok){
-				error.textContent = result.error || `${action} failed (${resp.status})`;
-				return;
-			}
-			await onDone();
-		};
-
-		actions.append(btn, error);
-		div.querySelector('.creature-details').appendChild(actions);
 	}
 
 	document.querySelectorAll('.viewCreaturesBtn').forEach(btn => {

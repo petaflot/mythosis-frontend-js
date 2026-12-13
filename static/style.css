@@ -610,18 +610,18 @@ body.creature-dead div.health .deceased-label {
 	width: 5em;
 }
 
-/* hall of fame (hall_of_fame.html) */
-.hall-table td.sequence {
+/* discoveries of fame (discoveries_of_fame.html) */
+.discoveries-table td.sequence {
 	font-family: monospace;
 	word-break: break-all;
 }
 
-.hall-table td.score,
-.hall-table td.genome-len {
+.discoveries-table td.score,
+.discoveries-table td.genome-len {
 	text-align: right;
 }
 
-.hall-table button.creature-link {	/* a creature name: opens its info popup */
+.discoveries-table button.creature-link {	/* a creature name: opens its info popup */
 	background: none;
 	border: none;
 	padding: 0;
@@ -631,23 +631,9 @@ body.creature-dead div.health .deceased-label {
 	cursor: pointer;
 }
 
-#hallCreatureDialog .dialog-content {
+#discoveriesCreatureDialog .dialog-content {
 	width: 800px;	/* room for the avatar next to the details, as in "My Creatures" */
 	max-width: 95vw;
-}
-
-/* god mode: sequence editor in "My Creatures" (see script.js) */
-.god-sequence {
-	margin-top: .5em;
-	display: flex;
-	gap: .3em;
-	align-items: center;
-	flex-wrap: wrap;
-}
-
-.god-sequence input {
-	flex: 1 1 20em;
-	font-family: monospace;
 }
 
 /* sortable tables (see sortable.js) */
@@ -674,12 +660,60 @@ th.sorted-desc::after {
 	max-width: 95vw;
 }
 
-/* god mode: combination count of the editable line, 1 (stasis) highlighted (see showCombinations in script.js) */
-tr.god-combinations td {
+/* Discoveries: a stasis sequence first found right after a forced edit (special bonus) */
+.discoveries-table td.forced {
 	color: #ffaa00;
 }
 
-tr.god-combinations td.stasis {
-	color: #8ab4ff;
-	font-weight: 700;
+/* stasis dialog: discovery and bonus (see discoveryText in script.js) */
+#growDiscovery {
+	font-weight: bold;
+}
+#growDiscovery.new {
+	color: #2e8b57;
+}
+#growDiscovery.known {
+	opacity: 0.75;
+	font-weight: normal;
+}
+
+/* a link that looks like a button (e.g. "Create account" on the admin page) */
+a.button-link {
+	display: inline-block;
+	background-color: #111;
+	color: #0f0;
+	border: 1px solid #0f0;
+	padding: 5px 10px;
+	text-decoration: none;
+}
+a.button-link:hover {
+	background-color: #0f0;
+	color: #000;
+}
+
+/* admin page: accounts' score */
+.admin-table td.score {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Bestiary: status symbol (alive or deceased) */
+.admin-table td.status {
+	text-align: center;
+}
+
+/* admin page: a number set in place (god mode: creature limit, score) */
+.number-form {
+	margin: 0;
+	white-space: nowrap;
+}
+.number-form input {
+	width: 6em;
+	background: #111;
+	color: #0f0;
+	border: 1px solid #0f0;
+	font-family: inherit;
+}
+.number-form button {
+	padding: 1px 6px;
 }

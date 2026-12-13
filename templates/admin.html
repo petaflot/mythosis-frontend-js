@@ -8,56 +8,42 @@
 	{% endfor %}
 {% endwith %}
 
-<div class="card">
-	<h2>Create account</h2>
-
-	<form method="post" action="/admin/users" class="form">
-		<label>Username
-			<input type="text" name="username" maxlength="64" autocomplete="off" required>
-		</label>
-		<label>Password <small>(at least 8 characters)</small>
-			<input type="password" name="password" minlength="8" autocomplete="new-password" required>
-		</label>
-		<label>Maximum number of creatures <small>(cannot be changed later)</small>
-			<input type="number" name="max_creatures" min="0" max="{{ max_creatures_limit }}" value="1" required>
-		</label>
-		<label>Bases <small>(optional: 4 distinct characters, in the roles of A, C, G, T ; blank for random)</small>
-			<input type="text" name="charset" minlength="4" maxlength="4" autocomplete="off" spellcheck="false" value="RSQT">
-		</label>
-		<label class="checkbox">
-			<input type="checkbox" name="can_slaughter">
-			May slaughter own living creatures <small>(they go to the Pet Sematary)</small>
-		</label>
-		<label class="checkbox">
-			<input type="checkbox" name="can_destroy">
-			May destroy deceased creatures <small>(otherwise they stay in the Pet Sematary)</small>
-		</label>
-		<label class="checkbox">
-			<input type="checkbox" name="is_admin">
-			Administrator
-		</label>
-		<label class="checkbox">
-			<input type="checkbox" name="is_god">
-			God mode <small>(resource history graph, free resource edits ; independent of Administrator)</small>
-		</label>
-		<button type="submit">Create account</button>
-	</form>
-</div>
-
 <h2>Accounts ({{ users|length }})</h2>
+<p><a class="button-link" href="{{ url_for('admin_new_user_page') }}">Create account</a></p>
 
-<!-- sortable tables: click a header (again to reverse) ; ties keep the previous order, so sorts chain (see admin.js) -->
+<!-- sortable tables: click a header (again to reverse) ; ties keep the previous order, so sorts chain (see sortable.js) -->
 <table class="admin-table sortable" id="usersTable">
 	<thead>
-		<tr><th>Username</th><th>Role</th><th>Creatures <small>(living)</small></th><th>May destroy</th><th>May slaughter</th><th>God mode</th><th>Bases</th><th>Created (UTC)</th><th class="nosort"></th></tr>
+		<tr><th>Username</th><th>Name</th><th>E-mail</th><th>Role</th><th>Creatures <small>(living)</small></th><th>Score</th><th>May destroy</th><th>May slaughter</th>{% if account['is_god'] %}<th>God mode</th>{% endif %}<th>Bases</th><th>Created (UTC)</th><th class="nosort"></th></tr>
 	</thead>
 	<tbody>
 	{% for user in users %}
 		<tr>
 			<td>{{ user['username'] }}</td>
+			{% set full_name = [user['first_name'], user['last_name']]|select|join(' ') %}
+			<td data-sort="{{ user['last_name'] or '' }} {{ user['first_name'] or '' }}">{{ full_name }}</td>
+			<td>{% if user['email'] %}<a href="mailto:{{ user['email'] }}">{{ user['email'] }}</a>{% endif %}</td>
 			<td>{{ 'admin' if user['is_admin'] else 'player' }}</td>
+			{% if account['is_god'] %}{# secret: only an account in god mode may change these #}
+			<td data-sort="{{ user['creature_count'] }}">
+				<form method="post" action="/admin/users/{{ user['id'] }}/max_creatures" class="number-form">
+					{{ user['creature_count'] }} /
+					<input type="number" name="value" value="{{ user['max_creatures'] }}" min="0" max="{{ max_creatures_limit }}" required
+						title="creature limit (0 to {{ max_creatures_limit }}) ; living creatures past it stay">
+					<button type="submit">Set</button>
+				</form>
+			</td>
+			<td class="score" data-sort="{{ user['score'] }}">
+				<form method="post" action="/admin/users/{{ user['id'] }}/score" class="number-form">
+					<input type="number" name="value" value="{{ user['score'] }}" min="0" required title="score">
+					<button type="submit">Set</button>
+				</form>
+			</td>
+			{% else %}
 			<td data-sort="{{ user['creature_count'] }}">{{ user['creature_count'] }} / {{ user['max_creatures'] }}</td>
-			{% for permission, label in [('can_destroy', 'May destroy deceased creatures'), ('can_slaughter', 'May slaughter own living creatures'), ('is_god', 'God mode: resource history graph, free resource edits')] %}
+			<td class="score" data-sort="{{ user['score'] }}">{{ user['score'] }}</td>
+			{% endif %}
+			{% for permission, label in [('can_destroy', 'May destroy deceased creatures'), ('can_slaughter', 'May slaughter own living creatures'), ('is_god', 'God mode: resource history graph, free resource edits')] if permission != 'is_god' or account['is_god'] %}
 			<td data-sort="{{ user[permission] }}">
 				<form method="post" action="/admin/users/{{ user['id'] }}/permissions" class="toggle-form">
 					<input type="hidden" name="permission" value="{{ permission }}">
@@ -79,50 +65,6 @@
 	{% endfor %}
 	</tbody>
 </table>
-
-<h2>Creatures ({{ creatures|length }})</h2>
-
-<table class="admin-table sortable" id="creaturesTable">
-	<thead>
-		<tr>
-			<th>Owner</th><th>Name</th><th>Status</th><th>Birthdate</th><th>Birthplace</th><th>Age</th><th>Genome length</th>
-			<th>Steps</th><th>Total mutations</th><th>Relative mutations</th><th>Forced mutations</th><th>Created (UTC)</th>
-		</tr>
-	</thead>
-	<tbody>
-	{% for c in creatures %}
-		<tr{% if c['dead'] %} class="dead"{% endif %}>
-			<td>{{ c['owner'] }}</td>
-			<td><a href="#" class="creature-link" data-index="{{ loop.index0 }}">{{ c['name'] }}</a></td>
-			<td>{% if c['dead'] %}&dagger; deceased{% else %}alive{% endif %}</td>
-			<td>{{ c['birthdate'] }}</td>
-			<td>{{ c['birthplace'] }}</td>
-			<td data-birthdate="{{ c['birthdate'] }}"></td>
-			<td data-sort="{{ c['genome_len'] }}">{{ c['chromosomes'] }} x {{ c['genome_len'] }}</td>
-			<td>{{ c['steps'] }}</td>
-			<td>{{ c['mutations'] }}</td>
-			<td>{{ c['relative_mutations'] }}</td>
-			<td>{{ c['forced_mutations'] }}</td>
-			<td>{{ c['created_at'][:16].replace('T', ' ') }}</td>
-		</tr>
-	{% else %}
-		<tr class="nosort"><td colspan="12">No creatures yet.</td></tr>
-	{% endfor %}
-	</tbody>
-</table>
-
-<!-- one creature of the creatures table: details and actions -->
-<div id="creatureDialog" class="dialog hidden">
-	<div class="dialog-content">
-		<h2 id="creatureDialogTitle">Creature</h2>
-
-		<div id="creatureDialogBody" class="readonly"></div>
-
-		<div class="dialog-buttons">
-			<button id="closeCreatureDialogBtn">Close</button>
-		</div>
-	</div>
-</div>
 
 <!-- an account's creatures (slaughter / destroy) + creation regardless of quota -->
 <div id="userCreaturesDialog" class="dialog hidden">
@@ -157,9 +99,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
-	const CREATURES = {{ creatures|tojson }};	// the creatures table, in server order (rows carry their index)
-</script>
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>
 <script src="{{ url_for('static', filename='sortable.js') }}"></script>
 <script src="{{ url_for('static', filename='admin.js') }}"></script>

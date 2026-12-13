@@ -1,0 +1,105 @@
+/*
+ * god mode: served to god mode accounts only (see god_file in serve.py) ; see play.js and resources.js here
+ */
+
+.god-chart {
+	height: 200px;
+}
+
+/* god mode: resource history and free resource edits (see resources.js) */
+div.infobox.god-box {
+	flex: 1 1 0;	/* the room the other boxes leave */
+	min-height: 12em !important;	/* graph and a few rows ; not when collapsed (see .collapsed) */
+}
+
+div.infobox.god-box.collapsed {
+	min-height: 0 !important;
+}
+
+#sidebar > div.infobox.god-box > .infobox-body {
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;	/* only once the table can shrink no more */
+}
+
+.god-table-wrap {
+	flex: 1 1 auto;
+	min-height: 4em;
+	overflow-y: auto;
+	margin-bottom: .3em;
+}
+
+table.god-resources {
+	width: calc(100% - .25em);
+	border-collapse: collapse;
+	font-size: .85em;
+}
+
+table.god-resources th {
+	position: sticky;	/* stays on top of the scrolling rows */
+	top: 0;
+	background: #222;
+	text-align: left;
+	font-weight: normal;
+	color: #090;
+	white-space: nowrap;
+}
+
+table.god-resources td {
+	padding: 1px 4px;
+}
+
+table.god-resources tbody tr:hover {
+	background: #0f01;
+}
+
+table.god-resources td.god-count {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+/* − / + columns: as narrow as their button */
+table.god-resources .god-btn {
+	width: 1px;
+	padding: 1px 1px;
+}
+
+table.god-resources .god-btn button {
+	padding: 0 4px;
+	font-family: inherit;
+	line-height: 1.1;
+}
+
+table.god-resources td.god-symbol {
+	width: 1px;	/* as narrow as the symbol */
+	font-weight: bold;
+}
+
+/* god mode: sequence editor in "My Creatures" (see play.js) */
+.god-sequence {
+	margin-top: .5em;
+	display: flex;
+	gap: .3em;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+.god-sequence input {
+	flex: 1 1 20em;
+	font-family: monospace;
+}
+
+/* god mode: combination count of the editable line, 1 (stasis) highlighted (see showCombinations in play.js) */
+tr.god-combinations td {
+	color: #ffaa00;
+}
+
+tr.god-combinations td.stasis {
+	color: #8ab4ff;
+	font-weight: 700;
+}
+
+/* loaded after infobox.css: its rule hiding the body of a collapsed box would lose to the display above */
+#sidebar > div.infobox.god-box.collapsed > .infobox-body {
+	display: none;
+}

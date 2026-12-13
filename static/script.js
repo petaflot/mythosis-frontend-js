@@ -41,11 +41,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const eventsBody = document.querySelector('#sidebar_3 .infobox-body');
 
 	let intervalId = null;
-	let brute = null;	// brute force in progress (god mode), see startBrute()
+
+	/*
+	 * extensions: scripts loaded after this one push a function in window.mythosisExtensions before the page is ready ;
+	 * each is given extensionApi (see the end) and returns hooks, all optional:
+	 * - infoRendered(creature): the creature infobox was just rewritten ;
+	 * - interrupt(): stop what it does, as walk and run are stopped ; returns whether something was stopped ;
+	 * - message(data): a websocket message, before it is handled ; may return how to show a creature_stats reply
+	 *   ({sentLine, line, reference}, see addNewLine) ;
+	 * - listEntry(div, creature): a "My Creatures" entry ;
+	 * - creatureLoading(creature): another creature is about to be loaded
+	 */
+	let extensionHooks = [];	// filled once everything is defined (see the end)
+	function hook(name, ...args){
+		return extensionHooks.map(h => h[name]?.(...args));
+	}
 	const nextBtn = document.getElementById('nextBtn');
 	const toggleWalk = document.getElementById('walkBtn');
 	const toggleRun = document.getElementById('runBtn');
-	const bruteBtn = document.getElementById('bruteBtn');	// god mode only (see play.html)
 	const intervalWalk = 1000;
 	const intervalRun = 250;
 
@@ -123,14 +136,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 		creatureInfoBody.innerHTML = activeCreature ?
 			`<div class="creature-card${dead ? ' dead' : ''}">${creatureIcon(activeCreature)}<div class="creature-details">${creatureInfoTable(activeCreature)}</div></div>` : '';
-		if(IS_GOD && activeCreature && !dead){
-			addCombinationsRow();
-		}
+		hook('infoRendered', activeCreature);
 
 		// a deceased creature can be looked at (matrix, visualization) but not stepped nor edited
 		document.body.classList.toggle('creature-dead', dead);
 		creatureNameLabel.textContent = activeCreature ? activeCreature.name : 'No creature loaded';	// deceased: see the health bar
-		[nextBtn, toggleWalk, toggleRun, bruteBtn].filter(Boolean).forEach(btn => {
+		[nextBtn, toggleWalk, toggleRun].forEach(btn => {
 			btn.disabled = dead || !activeCreature;
 			btn.title = dead ? `${activeCreature.name} is deceased` : (btn.dataset.title ?? '');
 		});
@@ -140,71 +151,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 	}
 
-	/*
-	 * god mode: combination count of the editable line (as in mitosis' chain_summary ; 1 is stasis), in the infobox.
-	 * Asked once the line has stayed the same a moment (not at every step while running), and cached
-	 */
-	const COMBINATIONS_DELAY_MS = 300;
-	const combinationsCache = new Map();	// "name|sequence" -> count (string), or an error message
-	let combinationsTimer = null;
-	let combinationsShown = null;	// [name, sequence] of the editable line
-
-	function addCombinationsRow(){
-		const table = creatureInfoBody.querySelector('table.infobox');
-		if(!table){
-			return;
-		}
-		const row = table.insertRow();
-		row.className = 'god-combinations';
-		row.insertCell().innerHTML = 'Combinations <small>(editable line)</small>';
-		row.insertCell().id = 'godCombinations';
-		showCombinations();
-	}
-
-	function showCombinations(){
-		const cell = document.getElementById('godCombinations');
-		if(!cell || !combinationsShown){
-			return;
-		}
-		const [name, sequence] = combinationsShown;
-		const count = activeCreature?.name === name ? combinationsCache.get(`${name}|${sequence}`) : undefined;
-		cell.textContent = count ?? '…';
-		cell.classList.toggle('stasis', count === '1');
-		cell.title = count === '1' ? 'stasis: a single possible chain' : '';
-	}
-
-	function requestCombinations(name, sequence){
-		combinationsShown = [name, sequence];
-		showCombinations();
-		clearTimeout(combinationsTimer);
-		if(combinationsCache.has(`${name}|${sequence}`)){
-			return;
-		}
-		combinationsTimer = setTimeout(async () => {
-			let count;
-			try {
-				const resp = await fetch('/api/god/creatures/combinations', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ name, sequence }),
-				});
-				const result = await resp.json().catch(() => ({}));
-				count = resp.ok ? result.count : `n/a (${result.error || resp.status})`;
-			} catch {
-				return;	// offline: asked again next time the line changes
-			}
-			combinationsCache.set(`${name}|${sequence}`, count);
-			showCombinations();
-		}, COMBINATIONS_DELAY_MS);
-	}
-
 	function stopAuto(){
 		autoIntervalMs = null;
 		clearInterval(intervalId);
 		intervalId = null;
 		toggleWalk.classList.remove('active');
 		toggleRun.classList.remove('active');
-		stopBrute();
+		hook('interrupt');
 	}
 
 	/*
@@ -233,6 +186,53 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	setInterval(renderCreatureInfo, 60000);	// keeps the age current between steps
 
+	/*
+	 * "Player statistics" infobox (see /api/player/stats in serve.py) ; asked again whenever they may have changed:
+	 * a creature born, grown, dead or destroyed, a stasis (score)
+	 */
+	const playerStatsBody = document.getElementById('playerStatsBody');
+	const playerScoreTitle = document.getElementById('playerScoreTitle');	// shown in the title bar while collapsed
+	let playerStatsPending = null;
+	let playerStats = null;	// the latest, its score kept current by the step replies (see setScore)
+
+	function refreshPlayerStats(){
+		clearTimeout(playerStatsPending);	// several changes in a row: asked once
+		playerStatsPending = setTimeout(async () => {
+			try {
+				const resp = await fetch('/api/player/stats');
+				if(resp.ok){
+					renderPlayerStats(await resp.json());
+				}
+			} catch {}	// offline: asked again on the next change
+		}, 200);
+	}
+
+	// a step reply's score (see step_creature in serve.py): what the player has left to step with
+	function setScore(score){
+		if(playerStats && score !== undefined && score !== null){
+			playerStats.score = score;
+			renderPlayerStats(playerStats);
+		}
+	}
+
+	function renderPlayerStats(stats){
+		playerStats = stats;
+		playerScoreTitle.innerHTML = ` · <span class='player-score-value'>Score ${escapeHtml(stats.score)}</span>`;	// styled as in the table
+		const len = stats.genome_len;
+		const row = (label, value) => `<tr><td>${label}</td><td>${escapeHtml(value)}</td></tr>`;
+		playerStatsBody.innerHTML = "<table class='infobox'>" +
+			row('Player', stats.username) +
+			row('Living creatures', `${stats.creatures} / ${stats.max_creatures}`) +
+			row('Pet Sematary', stats.deceased) +
+			row('Genome length <small>min / avg / max</small>', stats.creatures
+				? `${len.min} / ${len.mean.toFixed(1)} / ${len.max}` : 'n/c') +
+			row('Longest genome ever', len.longest_ever ?? 'n/c') +
+			row('Stasis discoveries', stats.discoveries) +
+			`<tr class='player-score'><td>Score</td><td>${escapeHtml(stats.score)}</td></tr>` +
+			"</table>";
+	}
+	refreshPlayerStats();
+
 	ws.onmessage = (event) => {
 		let data = null;
 		try {
@@ -243,20 +243,34 @@ document.addEventListener("DOMContentLoaded", async () => {
 			return;
 		}
 
-		// brute force: what to show instead of the plain reply (see bruteReply)
-		const display = brute && data.name === brute.name ? bruteReply(data) : null;
+		// a step costs score (as many points as the creature has bases): replies say what is left ; not a creature's
+		const score = data.score;
+		if(score !== undefined){
+			setScore(score);
+			delete data.score;
+		}
+
+		// what an extension shows instead of the plain reply, if any
+		const display = hook('message', data).find(d => d) ?? null;
 
 		if(data.type === 'stasis'){
 			// bonus (see db.record_stasis): only the first finder of a stasis sequence earns credits
+			// first finders only (see db.record_stasis): a stasis sequence, or a new path to a known one ;
+			// right after a forced edit, only a stasis sequence never found counts
+			const credits = `+${data.bonus} credits (${data.credits} in all)`;
 			const found = data.new_stasis === undefined ? ''
-				: !data.new_stasis ? ' Already found: no bonus.'
-				: ` A stasis never found before: +${data.bonus} credits (${data.credits} in all).`;
+				: data.new_stasis && data.forced ? ` A stasis never found before, through a forced mutation: ${credits}!`
+				: data.new_stasis ? ` A stasis never found before: ${credits}.`
+				: data.new_path ? ` A new path to it: ${credits}.`
+				: data.forced ? ' Already found, through a forced mutation: not scored.'
+				: ' Already found: no bonus.';
 			logEvent(`${data.name}: ${data.message}${found}`);
+			refreshPlayerStats();
 			if(activeCreature && data.name === activeCreature.name){
 				if(autoIntervalMs !== null){	// walking or running: resumed once it has grown (see creature_stats)
 					resumeAfterGrowth = autoIntervalMs;
 				}
-				stopAuto();	// walk, run and brute force
+				stopAuto();	// walk, run and what extensions do
 				if(data.creature){	// the sequence the engine settled on, as a stasis line
 					Object.assign(activeCreature, data.creature);
 					addNewLine(data.creature.current_sequence, {stasis: true});
@@ -266,7 +280,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					resumeAfterGrowth = null;	// it will not grow
 					logEvent(`${data.name} has the longest genome allowed: an admin has to step in.`, 'death');
 				}
-				showGrowDialog(data.name, !!data.admin_required);
+				showGrowDialog(data.name, !!data.admin_required, discoveryText(data));
 			}
 			return;
 		}
@@ -282,6 +296,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 
 		if(data.type === 'creature_died'){
+			refreshPlayerStats();
 			logEvent(data.message || `${data.name} has died.`, 'death');
 			markDead(data);
 			return;
@@ -302,10 +317,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		if(data.type === 'creature_stats'){
 			if(activeCreature && data.name === activeCreature.name){
-				const justGrown = data.just_grown;	// reply to a growth (see grow_creature in serve.py)
+				const justGrown = data.just_grown;	// reply to a growth: the side grown (see grow_creature in serve.py)
 				delete data.just_grown;
+				if(justGrown === 'left' && lastRes){
+					// bases are compared position by position with the line before (the stasis line): shifted by the
+					// base added in front, only that base differs (as it does for a base added at the end)
+					lastRes = '\0' + lastRes;
+				}
+				if(justGrown){
+					refreshPlayerStats();
+				}
 				Object.assign(activeCreature, data);
-				if(display){	// brute force: the sequence sent, then the step's result
+				if(display){	// an extension's: the sequence sent, then the step's result
 					addNewLine(display.sentLine, {sent: true});
 				}
 				addNewLine(display?.line ?? data.current_sequence, display ?? {});
@@ -323,6 +346,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if(data.type === 'wrong_length'){	// e.g. a line from before a growth: growth cannot be undone
 			stopAuto();
 			logEvent(`${data.name}: only sequences of ${data.length} bases can be stepped (growth cannot be undone).`);
+			return;
+		}
+
+		if(data.type === 'insufficient_score'){	// for this player only: a popup, not in Mythic events
+			stopAuto();
+			showScoreDialog(data.name, data.cost, score);
 			return;
 		}
 
@@ -456,6 +485,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		creatureDialog.classList.add('hidden');
 		creatureName.value = creatureBirthplace.value = creatureText.value = '';
+		refreshPlayerStats();
 
 		if(result.creature){
 			loadCreature(result.creature);
@@ -484,7 +514,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		editable=false,
 		birth_sequence='',
 		lastRes='',
-		{sent=false, refLabel='birth'}={}	// sent: a sequence forced by brute force, all in the "edited" colour ;
+		{sent=false, refLabel='birth'}={}	// sent: a sequence forced by an extension, all in the "edited" colour ;
 											// refLabel: what birth_sequence is, in the hover text
 	){
 
@@ -567,7 +597,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		    	clearInterval(intervalId);
 				toggleWalk.classList.remove('active')
 				toggleRun.classList.remove('active')
-				stopBrute();
+				hook('interrupt');
 
 				showCharPopup( event, lineDiv.children[col] );
 			}
@@ -578,7 +608,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		    clearInterval(intervalId);
 			toggleWalk.classList.remove('active')
 			toggleRun.classList.remove('active')
-			stopBrute();
+			hook('interrupt');
 
 			setEditableRow(rowIndex);
 		}
@@ -615,13 +645,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if(!lineDiv || !activeCreature){
 			return;
 		}
-		if(IS_GOD && !activeCreature.dead){	// the living only (see api_god_combinations)
-			requestCombinations(activeCreature.name, lineDiv.dataset.sequence);
-		}
 		document.dispatchEvent(new CustomEvent('mythosis:sequence', { detail: {
 			sequence: lineDiv.dataset.sequence,
 			birth_sequence: referenceSequence(),	// visualizations style mutations against it, as the matrix does
 			name: activeCreature.name,
+			dead: !!activeCreature.dead,
 			symbols: CHAR_SET.join(''),
 			// matrix colour classes of each base (black-bold, white-bold, green, cyan, bold, edited), skipping the '> ' prefix
 			classes: Array.from(lineDiv.children).slice(2).map(span =>
@@ -706,14 +734,48 @@ document.addEventListener("DOMContentLoaded", async () => {
 	 * growth after a stasis: one random base (chosen by the server) at either end of the sequence
 	 */
 	// no way out but a choice (or OK, when an admin has to step in)
-	function showGrowDialog(name, adminRequired=false){
+	// what a stasis reply says about discoveries and bonuses (see db.record_stasis), for the dialog
+	function discoveryText(data){
+		if(data.new_stasis === undefined){	// not recorded
+			return {text: '', kind: ''};
+		}
+		const bonus = `You earned ${data.bonus} credits (${data.credits} in all).`;
+		if(data.new_stasis){
+			return {kind: 'new', text: data.forced
+				? `New discovery: a stasis sequence never found before, reached through a forced mutation! ${bonus}`
+				: `New discovery: a stasis sequence never found before! ${bonus}`};
+		}
+		if(data.new_path){
+			return {kind: 'new', text: `New discovery: a path never found before to a known stasis sequence. ${bonus}`};
+		}
+		return {kind: 'known', text: data.forced
+			? 'No new discovery: since this stasis sequence is already known and was reached through a forced mutation, no bonus is awarded.'
+			: 'No new discovery: this stasis sequence, and this path to it, are already known. No bonus.'};
+	}
+
+	function showGrowDialog(name, adminRequired=false, discovery={text: '', kind: ''}){
 		growDialog.dataset.name = name;
+		const found = document.getElementById('growDiscovery');
+		found.textContent = discovery.text;
+		found.className = discovery.kind;
+		found.hidden = !discovery.text;
 		growDialog.classList.toggle('admin-required', adminRequired);
 		document.getElementById('growText').textContent = adminRequired
 			? `${name} reached stasis with the longest genome allowed: it cannot grow any further. An admin has been told and has to step in.`
-			: `${name} reached stasis and must evolve! A random base must be added at one end of its sequence.`;
+			: `${name} reached stasis and will evolve! A random base must be added at one end of its sequence.`;
 		growDialog.classList.remove('hidden');
 	}
+
+	/*
+	 * a step refused for lack of score: walk and run are stopped (see insufficient_score in ws.onmessage)
+	 */
+	const scoreDialog = document.getElementById('scoreDialog');
+	function showScoreDialog(name, cost, score){
+		document.getElementById('scoreText').textContent =
+			`${name} cannot take a step: a step costs one point of score per base, ${cost} for ${name}, and your score is ${score ?? 'unknown'}.`;
+		scoreDialog.classList.remove('hidden');
+	}
+	document.getElementById('scoreOkBtn').onclick = () => scoreDialog.classList.add('hidden');
 
 	function grow(side){
 		growDialog.classList.add('hidden');
@@ -736,7 +798,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		return activeCreature?.grown ? 'growth' : 'birth';
 	}
 
-	// display (brute force, see bruteReply): {sent} for the sequence sent, {reference} to colour against it instead of birth ;
+	// display (an extension's, see hook 'message'): {sent} for the sequence sent, {reference} to colour against it instead of birth ;
 	// {stasis} for the sequence a stasis settled on
 	function addNewLine(line, display={}){
 		const reference = display.reference ?? referenceSequence();
@@ -809,8 +871,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	nextBtn.onclick = () => {
-		if (brute) {
-			stopBrute();
+		if (hook('interrupt').some(Boolean)) {
+			// an extension was stopped: that is all
 		} else if (autoIntervalMs !== null) {
 			my_setInterval(null);
 			toggleWalk.classList.remove('active')
@@ -821,7 +883,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	toggleWalk.onclick = () => {
-		stopBrute();
+		hook('interrupt');
 		toggleRun.classList.remove('active')
 		if (autoIntervalMs === intervalWalk) {
 			my_setInterval(null);
@@ -833,7 +895,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	toggleRun.onclick = () => {
-		stopBrute();
+		hook('interrupt');
 		toggleWalk.classList.remove('active')
 		if (autoIntervalMs === intervalRun) {
 			my_setInterval(null);
@@ -844,123 +906,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 			toggleRun.classList.add('active')
 		}
 	}
-
-	/*
-	 * brute force (god mode): look for the stasis by trying every sequence in turn.
-	 * Each try sends the next sequence: the server applies it (a forced mutation), then takes a step from it,
-	 * in the same request ; the sequence the step results in is ignored: the next try increments the forced one, not the result.
-	 * The sequence counts as a number in base 4 (bases in role order A < C < G < T), last base the least
-	 * significant, starting from the editable line. Stops on stasis, death, error, or once every sequence was tried.
-	 * The server answers each message before the next is sent, paced to stay under its rate limit.
-	 */
-	const BRUTE_PACE_MS = 1000 / STEPS_PER_SECOND * 1.05;	// just under the server's rate limit (see play.html)
-	const BRUTE_TITLE = bruteBtn?.title;
-	function setBruteTitle(title){	// renderCreatureInfo() puts dataset.title back after every step
-		bruteBtn.title = bruteBtn.dataset.title = title;
-	}
-	if(bruteBtn){
-		setBruteTitle(BRUTE_TITLE);
-		bruteBtn.onclick = () => brute ? stopBrute() : startBrute();
-	}
-
-	// next sequence in base-4 order ; null after the last one (all T's)
-	function incrementSequence(seq){
-		const roles = Array.from(seq, c => CHAR_SET.indexOf(c));
-		let i = roles.length - 1;
-		while(i >= 0 && roles[i] === CHAR_SET.length - 1){
-			roles[i--] = 0;
-		}
-		if(i < 0){
-			return null;
-		}
-		roles[i]++;
-		return roles.map(r => CHAR_SET[r]).join('');
-	}
-
-	function startBrute(){
-		const lineDiv = currentEditableLine === null ? null : matrixDiv.children[currentEditableLine];
-		const start = lineDiv?.dataset.sequence;
-		if(!start || !activeCreature || activeCreature.dead || ws.readyState !== WebSocket.OPEN){
-			return;
-		}
-		if(Array.from(start).some(c => !CHAR_SET.includes(c))){
-			logEvent(`Brute force: the sequence has bases outside ${CHAR_SET.join('')}.`, 'death');
-			return;
-		}
-		my_setInterval(null);	// not with walk/run
-		toggleWalk.classList.remove('active');
-		toggleRun.classList.remove('active');
-		const first = incrementSequence(start);
-		if(first === null){
-			logEvent('Brute force: nothing after this sequence (it is the last one).');
-			return;
-		}
-		brute = {name: activeCreature.name, start, candidate: first, tries: 0, lastSend: 0, timer: null};
-		bruteBtn.classList.add('active');
-		logEvent(`Brute force of ${brute.name} started after ${start}.`);
-		bruteSend();
-	}
-
-	function stopBrute(reason=null){
-		if(!brute){
-			return;
-		}
-		clearTimeout(brute.timer);
-		if(reason){
-			logEvent(`Brute force of ${brute.name}: ${reason} (${brute.tries} tried).`);
-		}
-		brute = null;
-		if(bruteBtn){
-			bruteBtn.classList.remove('active');
-			bruteBtn.textContent = 'Brute force';
-			setBruteTitle(BRUTE_TITLE);
-		}
-	}
-
-	// the candidate, as a forced mutation followed by a step (see step_creature in serve.py)
-	function bruteSend(){
-		const b = brute;
-		clearTimeout(b.timer);
-		b.timer = setTimeout(() => {
-			if(brute !== b){
-				return;
-			}
-			if(ws.readyState !== WebSocket.OPEN){
-				stopBrute('connection lost');
-				return;
-			}
-			b.lastSend = Date.now();
-			ws.send(JSON.stringify({name: b.name, sequence: b.candidate}));
-		}, Math.max(0, BRUTE_PACE_MS - (Date.now() - b.lastSend)));
-	}
-
-	// a reply about the creature being brute-forced (see ws.onmessage) ; returns how to show a creature_stats reply
-	// in the matrix: the sequence sent in the "edited" colour (sentLine), then the step's result coloured against it
-	function bruteReply(data){
-		const b = brute;
-		if(data.type === 'creature_stats'){
-			const display = {sentLine: b.candidate, line: data.current_sequence, reference: b.candidate};
-			b.tries++;
-			bruteBtn.textContent = `Brute force (${b.tries})`;
-			const next = incrementSequence(b.candidate);
-			if(next === null){
-				stopBrute('every sequence was tried, no stasis');
-				return display;
-			}
-			b.candidate = next;
-			setBruteTitle(`Next: ${next} ; click to stop`);
-			bruteSend();
-			return display;
-		} else if(data.type === 'rate_limited'){
-			bruteSend();	// the same message again, later
-		} else if(data.type === 'stasis'){
-			b.tries++;
-			stopBrute(`stasis reached with ${b.candidate}`);
-		} else if(['creature_died', 'dead', 'step_error', 'not_owned', 'wrong_length'].includes(data.type)){
-			stopBrute(`stopped (${data.type.replace('_', ' ')}) at ${b.candidate}`);
-		}
-	}
-
 
 	/*
 	 * creatures list
@@ -998,9 +943,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				if(CAN_SLAUGHTER){
 					addSlaughterButton(div, creature);
 				}
-				if(IS_GOD){
-					addSequenceEditor(div, creature);
-				}
+				hook('listEntry', div, creature);
 
 				creatureList.appendChild(div);
 			});
@@ -1008,51 +951,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		creatureListDialog.classList.remove('hidden');
 		menu.classList.remove('open');
-	}
-
-	/*
-	 * god mode: replace a creature's current sequence (no step, no mutation counted), to help diagnose the engine
-	 */
-	function addSequenceEditor(div, creature){
-		const form = document.createElement('div');
-		form.className = 'god-sequence';
-		form.onclick = e => e.stopPropagation();	// don't load the creature
-		const input = document.createElement('input');
-		input.type = 'text';
-		input.value = creature.current_sequence;
-		input.spellcheck = false;
-		input.title = `Current sequence, in the bases ${CHAR_SET.join('')}`;
-		const btn = document.createElement('button');
-		btn.textContent = 'Set sequence';
-		btn.title = 'God mode: replace the current sequence (no step, no mutation counted)';
-		const error = document.createElement('span');
-		error.className = 'form-error';
-
-		btn.onclick = async () => {
-			error.textContent = '';
-			const resp = await fetch('/api/god/creatures/sequence', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ name: creature.name, sequence: input.value.trim() }),
-			});
-			const result = await resp.json().catch(() => ({}));
-			if(!resp.ok){
-				error.textContent = result.error || `failed (${resp.status})`;
-				return;
-			}
-			Object.assign(creature, result.creature);
-			input.value = creature.current_sequence;
-			logEvent(`${creature.name}: sequence set to ${creature.current_sequence} (god mode).`);
-			if(activeCreature && activeCreature.name === creature.name){
-				stopAuto();
-				Object.assign(activeCreature, result.creature);
-				addNewLine(result.creature.current_sequence);
-				renderCreatureInfo();
-			}
-		};
-
-		form.append(input, ' ', btn, ' ', error);
-		div.querySelector('.creature-details').appendChild(form);
 	}
 
 	function addSlaughterButton(div, creature){
@@ -1082,6 +980,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 			logEvent(`${creature.name} was slaughtered.`, 'death');
 			markDead(result.creature);	// stays loaded read-only if it is the active one
+			refreshPlayerStats();
 			openCreatureList();
 		};
 
@@ -1159,6 +1058,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				return;
 			}
 			logEvent(`${creature.name} was destroyed.`);
+			refreshPlayerStats();
 			matrixBuffers.delete(creature.name);
 			if(activeCreature?.name === creature.name){
 				unloadCreature();
@@ -1207,9 +1107,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			return;
 		}
 
-		if(brute && brute.name !== creature.name){
-			stopBrute('another creature was loaded');
-		}
+		hook('creatureLoading', creature);
 
 		// keep the outgoing creature's matrix history
 		if(activeCreature){
@@ -1257,6 +1155,32 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		console.log("Loaded creature:", creature.name);
 	}
+
+	/*
+	 * extensions (see hook) ; what they may use
+	 */
+	const extensionApi = {
+		ws,
+		charset: CHAR_SET,
+		stepsPerSecond: STEPS_PER_SECOND,
+		activeCreature: () => activeCreature,
+		editableSequence: () => currentEditableLine === null ? null : matrixDiv.children[currentEditableLine]?.dataset.sequence ?? null,
+		infoTable: () => creatureInfoBody.querySelector('table.infobox'),
+		logEvent, addNewLine, renderCreatureInfo, stopAuto,
+		stopWalkRun(){	// not the extensions themselves (stopAuto does)
+			my_setInterval(null);
+			toggleWalk.classList.remove('active');
+			toggleRun.classList.remove('active');
+		},
+	};
+	extensionHooks = (window.mythosisExtensions || []).map(register => {
+		try {
+			return register(extensionApi) || {};
+		} catch(e){
+			console.error("extension failed:", e);
+			return {};
+		}
+	});
 
 	/*
 	 * initial load

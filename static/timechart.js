@@ -1,6 +1,6 @@
 // vim: noet ts=4 number
 /*
- * time series chart on a canvas, shared by the environment statistics and god mode graphs
+ * time series chart on a canvas (the environment statistics graph, and any other)
  *
  * y axis: linear or exponential (logarithmic: each gridline is 10x the one below ; plotted as
  * log10(1 + value) so that zero still shows, at the bottom) ;

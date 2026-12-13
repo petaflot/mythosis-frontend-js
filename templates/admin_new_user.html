@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Mythosis - Create account{% endblock %}
+
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+	{% for category, message in messages %}
+		<p class="flash flash-{{ category }}">{{ message }}</p>
+	{% endfor %}
+{% endwith %}
+
+<p><a href="{{ url_for('admin_page') }}">&larr; Accounts</a></p>
+
+<div class="card">
+	<h2>Create account</h2>
+
+	<form method="post" action="/admin/users" class="form">
+		<label>Username
+			<input type="text" name="username" maxlength="64" autocomplete="off" required>
+		</label>
+		<label>Password <small>(at least 8 characters)</small>
+			<input type="password" name="password" minlength="8" autocomplete="new-password" required>
+		</label>
+		<label>First name <small>(optional)</small>
+			<input type="text" name="first_name" maxlength="64" autocomplete="off">
+		</label>
+		<label>Last name <small>(optional)</small>
+			<input type="text" name="last_name" maxlength="64" autocomplete="off">
+		</label>
+		<label>E-mail <small>(optional)</small>
+			<input type="email" name="email" maxlength="254" autocomplete="off">
+		</label>
+		<label>Maximum number of creatures{% if not account['is_god'] %} <small>(cannot be changed later)</small>{% endif %}
+			<input type="number" name="max_creatures" min="0" max="{{ max_creatures_limit }}" value="1" required>
+		</label>
+		<label>Bases <small>(optional: 4 distinct characters, in the roles of A, C, G, T ; blank for random)</small>
+			<input type="text" name="charset" minlength="4" maxlength="4" autocomplete="off" spellcheck="false" value="{{ default_charset }}">
+		</label>
+		<label class="checkbox">
+			<input type="checkbox" name="can_slaughter">
+			May slaughter own living creatures <small>(they go to the Pet Sematary)</small>
+		</label>
+		<label class="checkbox">
+			<input type="checkbox" name="can_destroy">
+			May destroy deceased creatures <small>(otherwise they stay in the Pet Sematary)</small>
+		</label>
+		<label class="checkbox">
+			<input type="checkbox" name="is_admin">
+			Administrator
+		</label>
+		{% if account['is_god'] %}{# secret: an admin not in god mode cannot grant it, and does not know of it #}
+		<label class="checkbox">
+			<input type="checkbox" name="is_god">
+			God mode <small>(resource history graph, free resource edits ; independent of Administrator)</small>
+		</label>
+		{% endif %}
+		<button type="submit">Create account</button>
+	</form>
+</div>
+{% endblock %}

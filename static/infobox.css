@@ -116,8 +116,7 @@ div.infobox.viz-box {
 }
 
 /*
- * the sidebar never grows past the page: its boxes shrink (down to their title bar) and their bodies scroll ;
- * the god mode box takes the room left, its resource table scrolls
+ * the sidebar never grows past the page: its boxes shrink (down to their title bar) and their bodies scroll
  */
 #sidebar {
 	overflow: hidden;
@@ -134,7 +133,7 @@ div.infobox {
 }
 
 #sidebar_3 {
-	flex: 1 1 0;	/* the events box (height: 100%) only takes the room left, shared with the god mode box */
+	flex: 1 1 0;	/* the events box (height: 100%) only takes the room left (shared with any other such box) */
 }
 
 #sidebar > div.infobox > .infobox-title {
@@ -202,10 +201,6 @@ div.infobox.collapsed {
 	height: 150px;
 }
 
-.god-chart {
-	height: 200px;
-}
-
 .chart-tooltip {
 	position: absolute;
 	pointer-events: none;
@@ -233,76 +228,19 @@ div.infobox.collapsed {
 	vertical-align: middle;
 }
 
-/* god mode: resource history and free resource edits (see static/god.js) */
-div.infobox.god-box {
-	flex: 1 1 0;	/* the room the other boxes leave */
-	min-height: 12em !important;	/* graph and a few rows ; not when collapsed (see .collapsed) */
-}
-
-div.infobox.god-box.collapsed {
-	min-height: 0 !important;
-}
-
-#sidebar > div.infobox.god-box > .infobox-body {
-	display: flex;
-	flex-direction: column;
-	overflow-y: auto;	/* only once the table can shrink no more */
-}
-
-.god-table-wrap {
-	flex: 1 1 auto;
-	min-height: 4em;
-	overflow-y: auto;
-	margin-bottom: .3em;
-}
-
-table.god-resources {
-	width: calc(100% - .25em);
-	border-collapse: collapse;
-	font-size: .85em;
-}
-
-table.god-resources th {
-	position: sticky;	/* stays on top of the scrolling rows */
-	top: 0;
-	background: #222;
-	text-align: left;
-	font-weight: normal;
-	color: #090;
-	white-space: nowrap;
-}
-
-table.god-resources td {
-	padding: 1px 4px;
-}
-
-table.god-resources tbody tr:hover {
-	background: #0f01;
-}
-
-table.god-resources td.god-count {
-	text-align: right;
-	font-variant-numeric: tabular-nums;
-}
-
-/* − / + columns: as narrow as their button */
-table.god-resources .god-btn {
-	width: 1px;
-	padding: 1px 1px;
-}
-
-table.god-resources .god-btn button {
-	padding: 0 4px;
-	font-family: inherit;
-	line-height: 1.1;
-}
-
 /* last, to win over the display of the bodies above */
 #sidebar > div.infobox.collapsed > .infobox-body {
 	display: none;
 }
 
-table.god-resources td.god-symbol {
-	width: 1px;	/* as narrow as the symbol */
+/* Player statistics (see renderPlayerStats in script.js) ; the score, also in the title bar while collapsed */
+tr.player-score td,
+#playerScoreTitle .player-score-value {
+	color: #fff;
 	font-weight: bold;
+}
+
+/* in a title bar, only while the box is collapsed (e.g. the player's score) */
+div.infobox:not(.collapsed) .collapsed-only {
+	display: none;
 }

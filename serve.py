@@ -10,11 +10,13 @@ from quart import (
 	jsonify,
 	make_response,
 	redirect,
-	url_for
+	url_for,
+	send_from_directory
 )
 
 from random import choice, random, randrange
 from time import monotonic
+from math import log
 import hashlib
 from copy import copy
 
@@ -52,8 +54,11 @@ def debug_exception(e, **context):
 
 DEFAULT_RESOURCE_COUNT = 7*3
 MAX_STEPS_PER_SECOND = 4	# server-side cap ; matches the client's "Run" speed (250ms) ; --steps-per-second changes it
-STEP_BURST = 2			# steps allowed back-to-back, absorbs network jitter
+STEP_BURST = 2				# steps allowed back-to-back, absorbs network jitter
+STASIS_PATH_BONUS = 10		# credits for the first finder of a path (previous sequence -> stasis sequence) to a known stasis
 STASIS_NEW_BONUS = 100		# credits for the first finder of a stasis sequence (see db.record_stasis)
+STASIS_FORCED_BONUS = 1000	# credits for the first finder of a stasis sequence, by a step right after a forced edit
+# those are the rewards for the shortest genome (GENOME_LEN_MIN) ; longer ones earn more, see stasis_reward()
 STR_LEN = 42
 
 from os import environ, path, listdir
@@ -254,10 +259,6 @@ except ImportError:
 			return 1 if crc32(seq.encode()) < DUMMY_STASIS_RATE * 2**32 else 2 + crc32(seq.encode()) % 997
 
 finally:
-	def relative_mutations(birth_sequence, current_sequence):
-		"""pairs that differ between birth and the last effective step (at most the genome length)"""
-		return sum(a != b for a, b in zip(birth_sequence, current_sequence)) + abs(len(current_sequence) - len(birth_sequence))
-
 	def creature_dic(id, name, birthdate, birthplace, birth_sequence, current_sequence, steps, mutations, forced_mutations,
 			charset, died_at=None, death_cause=None, growth_sequence=None, **extra):
 		"""
@@ -280,7 +281,6 @@ finally:
 			"genome_len": len(current_sequence),
 			"steps": steps,
 			"mutations": mutations,
-			"relative_mutations": relative_mutations(birth_sequence, current_sequence),
 			"forced_mutations": forced_mutations,
 			"dead": died_at is not None,	# deceased: in the Sematary
 			"died_at": died_at,
@@ -311,7 +311,7 @@ finally:
 					symbols=MITOSIS_BASES, environment=local_environment,
 				)
 			# last effective step (ACGT), kept here because a failed step can leave active_sequence unreadable
-			self.last_sequence = self.active_sequence
+			self.last_sequence, self.previous_sequence = self.active_sequence, self.active_sequence
 			self.steps = steps			# actual steps taken since birth
 			self.mutations = mutations	# total pairs changed by those steps
 			self.forced_mutations = forced_mutations	# pairs changed on the player's request
@@ -397,10 +397,12 @@ finally:
 			self.last_sequence = self.growth_sequence = self.active_sequence
 			return self.from_bases(base)
 
-		def save(self):
+		def save(self, previous_sequence = None):
 			"""persist last effective step sequence (ACGT, packed by db) and counters"""
 			if self.id is not None:
 				db.save_creature_state(self.id, self.last_sequence, self.steps, self.mutations, self.forced_mutations)
+			if previous_sequence is not None:
+				self.previous_sequence = previous_sequence
 
 		def __str__(self):
 			return self.name
@@ -683,9 +685,9 @@ async def play_autogol():
 	)
 
 
-@app.route('/hall-of-fame')
-async def hall_of_fame():
-	"""stasis discoveries: stasis sequence, its first finder and their score"""
+@app.route('/discoveries')
+async def discoveries():
+	"""stasis discoveries: each path (previous sequence -> stasis sequence), its first finder and their score"""
 	account = current_account()
 	charset = account['charset'] if account else db.DEFAULT_CHARSET	# shown in the viewer's bases
 	to_charset = str.maketrans(MITOSIS_BASES, charset)
@@ -701,8 +703,10 @@ async def hall_of_fame():
 		if find['creature_id'] not in creatures:
 			find['creature_id'] = None
 		find['stasis_sequence'] = find['stasis_sequence'].translate(to_charset)
+		if find['previous_sequence'] is not None:
+			find['previous_sequence'] = find['previous_sequence'].translate(to_charset)
 		find['found_at'] = find['found_at'][:19].replace('T', ' ')
-	return await render_template('hall_of_fame.html', finds=finds, creatures=creatures)
+	return await render_template('discoveries.html', finds=finds, creatures=creatures)
 
 
 @app.route('/rules')
@@ -765,10 +769,10 @@ async def admin_page():
 	if (denied := require_admin()) is not None:
 		return denied
 
+	# accounts (with their score) ; every creature is in the Bestiary
 	return await render_template(
 		'admin.html',
 		users=db.list_users(),
-		creatures=[creature_dic(**row) for row in db.list_all_creatures()],
 		max_creatures_limit=MAX_CREATURES_LIMIT,
 		genome_len_min=GENOME_LEN_MIN,
 		genome_len_max=GENOME_LEN_MAX,
@@ -776,6 +780,36 @@ async def admin_page():
 		max_name_len=MAX_NAME_LEN,
 		max_place_len=MAX_PLACE_LEN,
 	)
+
+
+@app.route('/admin/users/new', methods=['GET'])
+async def admin_new_user_page():
+	"""the account creation form (posted to admin_create_user)"""
+	if (denied := require_admin()) is not None:
+		return denied
+
+	return await render_template(
+		'admin_new_user.html',
+		max_creatures_limit=MAX_CREATURES_LIMIT,
+		default_charset=db.DEFAULT_CHARSET,
+	)
+
+
+@app.route('/bestiary')
+async def bestiary():
+	"""
+		every creature of every player, for any logged-in player ; their current sequence (and the one bases are styled
+		against) only for admins, as on the Discoveries page
+	"""
+	account = current_account()
+	if not account:
+		return redirect(url_for('login_pre'))
+
+	creatures = [creature_dic(**row) for row in db.list_all_creatures()]
+	if not account['is_admin']:
+		for creature in creatures:
+			del creature['current_sequence'], creature['reference_sequence']
+	return await render_template('bestiary.html', creatures=creatures)
 
 
 @app.route('/admin/users', methods=['POST'])
@@ -791,6 +825,9 @@ async def admin_create_user():
 	can_slaughter = form.get('can_slaughter') == 'on'
 	is_god = form.get('is_god') == 'on'
 	charset = (form.get('charset') or '').strip() or None	# blank: random bases
+	first_name = (form.get('first_name') or '').strip() or None
+	last_name = (form.get('last_name') or '').strip() or None
+	email = (form.get('email') or '').strip() or None
 	try:
 		max_creatures = int(form.get('max_creatures', ''))
 	except ValueError:
@@ -804,15 +841,80 @@ async def admin_create_user():
 		await flash(f"Creature limit must be between 0 and {MAX_CREATURES_LIMIT}.", 'error')
 	elif charset is not None and (error := db.charset_error(charset)):
 		await flash(f"Invalid bases {charset!r}: {error}.", 'error')
+	elif any(len(name) > MAX_PERSON_NAME_LEN for name in (first_name, last_name) if name):
+		await flash(f"First and last names must be at most {MAX_PERSON_NAME_LEN} characters long.", 'error')
+	elif email is not None and (len(email) > EMAIL_MAX_LEN or not EMAIL_PATTERN.fullmatch(email)):
+		await flash(f"Invalid e-mail address {email!r}.", 'error')
 	else:
+		is_god = is_god and bool(current_account()['is_god'])	# secret: only an account in god mode can grant it
 		try:
-			db.create_user(username, password, max_creatures, is_admin, can_destroy, can_slaughter, charset, is_god)
+			db.create_user(username, password, max_creatures, is_admin, can_destroy, can_slaughter, charset, is_god,
+				first_name=first_name, last_name=last_name, email=email)
 		except IntegrityError:
 			await flash(f"Username {username!r} is already taken.", 'error')
 		else:
 			cprint(f"account {username!r} created by {current_account()['username']!r}", 'green')
 			await flash(f"Account {username!r} created.", 'ok')
+			return redirect(url_for('admin_page'))
 
+	return redirect(url_for('admin_new_user_page'))	# the form again, with what went wrong
+
+
+MAX_PERSON_NAME_LEN = 64
+EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")	# a sanity check, not a proof the address works
+EMAIL_MAX_LEN = 254
+
+
+async def god_number_field(user_id, field, low, high):
+	"""
+		god mode, admin page: the posted 'value' of field for an account, an integer from low to high (None: no bound) ;
+		returns (user, value), or None once the reason was flashed. To anyone else, as if the route did not exist
+	"""
+	if (denied := require_admin()) is not None:
+		return denied
+	if not current_account()['is_god']:
+		abort(404)
+	user = db.get_user(user_id)
+	if not user:
+		abort(404)
+	form = await request.form
+	try:
+		value = int(form.get('value', ''))
+	except ValueError:
+		value = None
+	if value is None or value < low or (high is not None and value > high):
+		await flash(f"{field} of {user['username']!r} must be a whole number " +
+			(f"from {low} to {high}." if high is not None else f"of at least {low}."), 'error')
+		return None
+	return user, value
+
+
+@app.route('/admin/users/<int:user_id>/score', methods=['POST'])
+async def admin_set_score(user_id):
+	"""god mode: set an account's score"""
+	result = await god_number_field(user_id, 'Score', 0, None)
+	if isinstance(result, tuple):
+		user, score = result
+		db.set_score(user_id, score)
+		cprint(f"{current_account()['username']!r} (god mode) set the score of {user['username']!r}: {user['score']} -> {score}", 'magenta')
+		await flash(f"Score of {user['username']!r} is now {score}.", 'ok')
+	elif result is not None:
+		return result
+	return redirect(url_for('admin_page'))
+
+
+@app.route('/admin/users/<int:user_id>/max_creatures', methods=['POST'])
+async def admin_set_max_creatures(user_id):
+	"""god mode: set an account's creature limit (living creatures past it stay ; a play page open must be reloaded)"""
+	result = await god_number_field(user_id, 'Creature limit', 0, MAX_CREATURES_LIMIT)
+	if isinstance(result, tuple):
+		user, limit = result
+		db.set_max_creatures(user_id, limit)
+		cprint(f"{current_account()['username']!r} (god mode) set the creature limit of {user['username']!r}: "
+			f"{user['max_creatures']} -> {limit}", 'magenta')
+		await flash(f"Creature limit of {user['username']!r} is now {limit} ; a play page they have open must be reloaded.", 'ok')
+	elif result is not None:
+		return result
 	return redirect(url_for('admin_page'))
 
 
@@ -828,7 +930,8 @@ async def admin_set_permission(user_id):
 	form = await request.form
 	permission = form.get('permission')
 	value = form.get('value') == 'on'	# an unchecked checkbox is not sent
-	if permission not in db.PERMISSIONS:
+	# god mode is secret: to an admin not in god mode, it is no permission at all
+	if permission not in db.PERMISSIONS or (permission == 'is_god' and not current_account()['is_god']):
 		await flash(f"Unknown permission {permission!r}.", 'error')
 	else:
 		db.set_permission(user_id, permission, value)
@@ -908,6 +1011,18 @@ def god_account():
 	return account if account and account['is_god'] else None
 
 
+GOD_DIR = path.join(path.dirname(path.abspath(__file__)), "god")	# god mode's scripts and styles: not in static/
+
+@app.route("/god/<path:filename>")
+async def god_file(filename):
+	"""a file of GOD_DIR, to god mode accounts only ; to anyone else, as if it did not exist"""
+	if not god_account():
+		abort(404)
+	response = await send_from_directory(GOD_DIR, filename)
+	response.headers['Cache-Control'] = 'private, no-store'	# never kept by a shared cache, nor after god mode is gone
+	return response
+
+
 @app.route("/api/god/creatures/sequence", methods=["POST"])
 async def api_god_set_sequence():
 	"""
@@ -917,7 +1032,7 @@ async def api_god_set_sequence():
 	"""
 	account = god_account()
 	if not account:
-		return jsonify({"error": "god mode only"}), 403
+		abort(404)	# god mode is secret: as if the route did not exist
 	data = await request.get_json(silent=True)
 	if not isinstance(data, dict):
 		return jsonify({"error": "expected {name, sequence}"}), 400
@@ -932,7 +1047,7 @@ async def api_god_set_sequence():
 	before = row['current_sequence'].translate(str.maketrans(MITOSIS_BASES, row['charset']))
 	creature = live_creatures.pop(row['id'], None)
 	if creature is not None:	# keep the counters of the live object (saved after every step anyway)
-		creature.save()
+		creature.save(True)
 	db.set_creature_sequence(row['id'], sequence.translate(str.maketrans(row['charset'], MITOSIS_BASES)))
 	creature = live_creature(db.get_creature(account['id'], name))	# rebuilt by the engine from the new sequence
 	cprint(f"{account['username']!r} (god mode) set the sequence of {name!r}: {before} -> {sequence}"
@@ -948,7 +1063,7 @@ async def api_god_combinations():
 	"""
 	account = god_account()
 	if not account:
-		return jsonify({"error": "god mode only"}), 403
+		abort(404)	# god mode is secret: as if the route did not exist
 	data = await request.get_json(silent=True)
 	if not isinstance(data, dict):
 		return jsonify({"error": "expected {name, sequence}"}), 400
@@ -990,7 +1105,7 @@ async def api_god_resources():
 		{"resources": [names], "now": [current counts], "history": [[timestamp, [counts]], ...]}
 	"""
 	if not god_account():
-		return jsonify({"error": "forbidden"}), 403
+		abort(404)	# god mode is secret: as if the route did not exist
 
 	since = request.args.get('since')
 	try:
@@ -1011,7 +1126,7 @@ async def api_god_adjust_resources():
 	"""add or remove resources of one type, free of charge (god mode only) ; {"resource": index, "delta": +/-n}"""
 	god = god_account()
 	if not god:
-		return jsonify({"error": "forbidden"}), 403
+		abort(404)	# god mode is secret: as if the route did not exist
 
 	data = await request.get_json(silent=True)
 	index = data.get('resource') if isinstance(data, dict) else None
@@ -1046,6 +1161,17 @@ async def api_creatures_sematary():
 		return jsonify({"error": "not authenticated"}), 403
 
 	return jsonify([creature_dic(**row) for row in db.list_deceased(account['id'])])
+
+
+@app.route("/api/player/stats")
+async def api_player_stats():
+	"""the session player's statistics (see db.player_stats), with their name and creature limit"""
+	account = current_account()
+
+	if not account:
+		return jsonify({"error": "not authenticated"}), 403
+
+	return jsonify({"username": account['username'], "max_creatures": account['max_creatures'], **db.player_stats(account['id'])})
 
 
 async def requested_creature_name():
@@ -1250,16 +1376,38 @@ async def api_creatures_activate():
 from custom_exceptions import MutationImpossible, StasisAchieved, ForcedMutation
 
 async def step_creature(account, creature, sequence):
-	"""one step requested over the websocket ; replies on it"""
+	"""
+		one step requested over the websocket ; replies on it. A step costs as many points of the player's score as the
+		creature has bases (stasis and death included: the engine ran) ; refused when the score is short of it,
+		given back when the step fails on the server
+	"""
+	cost = len(creature.last_sequence)
+	score = db.spend_score(account['id'], cost)
+	if score is None:
+		await websocket.send(json_dumps({'type': 'insufficient_score', 'name': creature.name, 'cost': cost,
+			'score': db.get_score(account['id'])}))
+		return
+	try:
+		await run_step(account, creature, sequence, score)
+	except Exception:
+		db.refund_score(account['id'], cost)
+		raise
+
+async def run_step(account, creature, sequence, score):
+	"""step_creature, once paid: score is the player's score after it"""
+	start = creature.last_sequence	# ACGT: what the effective step starts from (the edited sequence after a forced edit)
+	forced = False
 	try:
 		try:
 			creature.step(sequence)
 
 		except ForcedMutation as e:
+			forced = True
 			creature.forced_mutations += e.count
 			cprint(f"User {account['username']!r} requested and got {e.count} custom mutations!", 'magenta')	# TODO update game credits count
 			# the engine only applied the edit: the step the player asked for is taken from it, in the same request
 			# (its stasis or death is handled below, like any step)
+			start = creature.last_sequence
 			creature.step(None)
 
 	except MutationImpossible as e:
@@ -1275,11 +1423,15 @@ async def step_creature(account, creature, sequence):
 		await websocket.send(json_dumps({
 			'type': 'creature_died',
 			'message': e.human_readable(),	# player-facing text: the creature's name only
+			'score': score,
 			**creature_dic(**db.get_creature(account['id'], creature.name)),
 		}))
 	except StasisAchieved as e:
-		cprint(f"{account['username']!r}'s creature {creature.name!r} reached stasis ({e.seq})", 'green')
-		creature.save()	# the sequence the engine settled on (and a forced edit's count, if any)
+		cprint(f"{account['username']!r}'s creature {creature.name!r} reached stasis ({e.seq}) ; previous sequence was "
+			f"{'a forced one' if forced else creature.previous_sequence}", 'green')
+		# ACGT: where the last effective step started from (see the else branch below), read before save() replaces it
+		previous = creature.previous_sequence
+		creature.save(start)	# the sequence the engine settled on (and a forced edit's count, if any)
 		first_time = creature.id is not None and db.record_creature_stasis(creature.id, creature.last_sequence)
 		# it must grow (see grow_creature), unless its genome is as long as allowed: an admin has to step in
 		can_grow = len(creature.last_sequence) < GENOME_LEN_MAX
@@ -1287,22 +1439,38 @@ async def step_creature(account, creature, sequence):
 			admin_log(f"creature {creature.id} {creature.name!r} of {account['username']!r} reached stasis with the longest "
 				f"genome allowed ({GENOME_LEN_MAX} bases), it cannot grow: {creature.last_sequence}")
 		reply = {'type': 'stasis', 'name': creature.name, 'message': e.human_readable(),
-			'creature': creature.dic, 'can_grow': can_grow, 'admin_required': not can_grow}
-		# kept in ACGT, whatever the owner's bases ; only its first finder gets the bonus
+			'creature': creature.dic, 'can_grow': can_grow, 'admin_required': not can_grow,
+			'score': score}	# after the step ; with the discovery's bonus, if any (see db.record_stasis)
+		# kept in ACGT, whatever the owner's bases ; first finders only get the bonuses (see db.record_stasis):
+		# right after a forced edit, only a stasis sequence never found counts (special bonus, no path)
+		reply['forced'] = forced
 		try:
-			found = db.record_stasis(str(e.seq), account['id'], creature.id, STASIS_NEW_BONUS)
+			length = len(str(e.seq))
+			found = db.record_stasis(str(e.seq), previous, account['id'], creature.id,
+				stasis_reward(STASIS_NEW_BONUS, length), stasis_reward(STASIS_PATH_BONUS, length),
+				forced=forced, forced_bonus=stasis_reward(STASIS_FORCED_BONUS, length))
 		except ValueError as ve:	# not a sequence of bases: not recorded, no bonus
 			cprint(f"stasis of {creature.name!r} not recorded: {ve}", 'yellow')
 		else:
 			reply.update(found)
 			if found['bonus']:
-				cprint(f"{account['username']!r} earned {found['bonus']} credits (never found stasis sequence), balance {found['credits']}", 'green')
+				cprint(f"{account['username']!r} earned {found['bonus']} credits (new stasis: {found['new_stasis']}, "
+					f"new path: {found['new_path']}, forced: {forced}), balance {found['credits']}", 'green')
 		await websocket.send(json_dumps(reply))
 	else:
-		creature.save()
-		await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic}))
+		creature.save(start)	# ACGT, whatever the owner's bases (the client sends them in its own)
+		await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic, 'score': score}))
 
 
+
+def stasis_reward(bonus, length):
+	"""
+		credits (an integer) for a discovery in a genome of length bases: bonus for the shortest genome (GENOME_LEN_MIN),
+		growing with the log of the length (x1.39 at 12 bases, x3.09 at 256, with GENOME_LEN_MIN = 6)
+	"""
+	#return round(bonus * log(max(length, 2)) / log(max(GENOME_LEN_MIN, 2)))
+	""" linear reward ; it is expected that less and less stasis sequences exist as the sequence grows so overall same effect """
+	return bonus*(length-GENOME_LEN_MIN+1)
 
 def admin_log(text):
 	"""something an admin has to take care of: console, and a line in ADMIN_LOG"""
@@ -1349,7 +1517,7 @@ async def grow_creature(account, creature, side):
 		db.save_creature_growth(creature.id, creature.growth_sequence)
 	cprint(f"{account['username']!r}'s creature {creature.name!r} grew: {base} added on the {side} "
 		f"({len(creature.last_sequence)} bases)", 'green')
-	await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic, 'just_grown': True}))
+	await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic, 'just_grown': side}))	# 'left' or 'right'
 	await broadcast_event(f"{account['username']}'s {creature.name} grew to {len(creature.last_sequence)} bases.")
 
 
@@ -1438,16 +1606,21 @@ async def ws_play():
 
 
 def cli_create_admin(username):
-	"""python serve.py create-admin USERNAME : bootstrap an admin account (password asked on the terminal)"""
+	"""
+		python serve.py create-admin USERNAME : bootstrap an admin account (password asked on the terminal) ;
+		the first one gets every privilege (god mode included: only god mode accounts can grant it) and the default bases
+	"""
 	from getpass import getpass
 	password = getpass(f"Password for {username}: ")
 	if len(password) < 8 or password != getpass("Repeat password: "):
 		raise SystemExit("passwords differ or are shorter than 8 characters")
+	first = not db.admin_exists()
 	try:
-		db.create_user(username, password, max_creatures=MAX_CREATURES_LIMIT, is_admin=True, can_destroy=True, can_slaughter=True)
+		db.create_user(username, password, max_creatures=MAX_CREATURES_LIMIT, is_admin=True, can_destroy=True, can_slaughter=True,
+			is_god=first, charset=db.DEFAULT_CHARSET if first else None)
 	except IntegrityError:
 		raise SystemExit(f"username {username!r} is already taken")
-	print(f"admin account {username!r} created in {db.DB_PATH}")
+	print(f"admin account {username!r} created in {db.DB_PATH}" + (f" (first admin: god mode, bases {db.DEFAULT_CHARSET})" if first else ""))
 
 
 def port_number(value):

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Mythosis - Bestiary{% endblock %}
+
+{% block content %}
+<h2>Bestiary ({{ creatures|length }})</h2>
+<p>
+	Every creature of every player, living or deceased ; click a name for its details.
+</p>
+
+<!-- sortable: click a header (again to reverse) ; ties keep the previous order, so sorts chain (see sortable.js) -->
+<table class="admin-table sortable" id="creaturesTable">
+	<thead>
+		<tr>
+			<th>Name</th><th title="alive (&#9829;) or deceased (&dagger;)">Status</th><th>Age</th><th>Birthplace</th><th>Genome length</th>
+			<th>Steps</th><th>Total mutations</th><th>Forced mutations</th><th>Owner</th>
+		</tr>
+	</thead>
+	<tbody>
+	{% for c in creatures %}
+		<tr{% if c['dead'] %} class="dead" title="deceased"{% endif %}>
+			<td><a href="#" class="creature-link" data-index="{{ loop.index0 }}">{{ c['name'] }}</a></td>
+			{% if c['dead'] %}<td class="status" data-sort="1" title="deceased">&dagger;</td>{% else %}<td class="status" data-sort="0" title="alive">&#9829;</td>{% endif %}
+			<td data-birthdate="{{ c['birthdate'] }}"></td>
+			<td>{{ c['birthplace'] }}</td>
+			<td data-sort="{{ c['genome_len'] }}">{{ c['chromosomes'] }} x {{ c['genome_len'] }}</td>
+			<td>{{ c['steps'] }}</td>
+			<td>{{ c['mutations'] }}</td>
+			<td>{{ c['forced_mutations'] }}</td>
+			<td>{{ c['owner'] }}</td>
+		</tr>
+	{% else %}
+		<tr class="nosort"><td colspan="9">No creatures yet.</td></tr>
+	{% endfor %}
+	</tbody>
+</table>
+
+<!-- one creature of the bestiary: details (and, for an admin, slaughter or destroy) -->
+<div id="creatureDialog" class="dialog hidden">
+	<div class="dialog-content">
+		<h2 id="creatureDialogTitle">Creature</h2>
+
+		<div id="creatureDialogBody" class="readonly"></div>
+
+		<div class="dialog-buttons">
+			<button id="closeCreatureDialogBtn">Close</button>
+		</div>
+	</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+	const CREATURES = {{ creatures|tojson }};	// the table, in server order (rows carry their index)
+	const IS_ADMIN = {{ 'true' if account['is_admin'] else 'false' }};	// enforced by the server too
+</script>
+<script src="{{ url_for('static', filename='creatures.js') }}"></script>
+<script src="{{ url_for('static', filename='sortable.js') }}"></script>
+<script src="{{ url_for('static', filename='bestiary.js') }}"></script>
+{% endblock %}

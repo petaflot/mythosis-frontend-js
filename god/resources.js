@@ -1,7 +1,7 @@
 // vim: noet ts=4 number
 /*
  * god mode: history of every resource's count (see timechart.js), and free resource edits
- * (see /api/god/resources in serve.py) ; the server refuses both to accounts without god mode
+ * (see /api/god/resources in serve.py) ; served (see god_file in serve.py), and the data, to god mode accounts only
  *
  * resources are the elements of atomic number 1, 2, ... (named after mendeleiev.py, by number alone past it),
  * coloured by hue from red (the first one) to blue (the last one)
@@ -53,7 +53,7 @@
 		}
 		if(!resp.ok){
 			errorBox.textContent = data.error || `resource history unavailable (${resp.status})`;
-			if(resp.status === 403) stopPolling();	// god mode was disabled for this account
+			if([403, 404].includes(resp.status)) stopPolling();	// god mode was disabled for this account
 			return;
 		}
 		errorBox.textContent = '';
@@ -165,7 +165,7 @@
 			const result = await resp.json().catch(() => ({}));
 			if(!resp.ok){
 				errorBox.textContent = result.error || `failed (${resp.status})`;
-				if(resp.status === 403) stopPolling();
+				if([403, 404].includes(resp.status)) stopPolling();
 				return;
 			}
 			errorBox.textContent = (result.applied !== sign * amount)
