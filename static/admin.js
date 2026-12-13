@@ -9,6 +9,7 @@ document.addEventListener("DOMContentLoaded", () => {
 	const createSection = document.getElementById('adminCreateCreature');
 	const acName = document.getElementById('acName');
 	const acBirthplace = document.getElementById('acBirthplace');
+	attachPlaceSuggestions(acBirthplace);	// see creatures.js
 	const acGenomeLen = document.getElementById('acGenomeLen');
 	const acError = document.getElementById('acError');
 

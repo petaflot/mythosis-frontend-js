@@ -63,6 +63,7 @@ STR_LEN = 42
 
 from os import environ, path, listdir
 import db
+import geo
 DUMMY_DEATH_RATE = float(environ.get("MYTHOSIS_DUMMY_DEATH_RATE", 0.01))	# dummy Sequence only: chance to die at each step
 DUMMY_STASIS_RATE = float(environ.get("MYTHOSIS_DUMMY_STASIS_RATE", 0.02))	# dummy Sequence only: share of sequences in stasis
 ADMIN_LOG = environ.get("MYTHOSIS_ADMIN_LOG", path.join(path.dirname(path.abspath(__file__)), "admin.log"))	# what needs an admin
@@ -260,7 +261,7 @@ except ImportError:
 
 finally:
 	def creature_dic(id, name, birthdate, birthplace, birth_sequence, current_sequence, steps, mutations, forced_mutations,
-			charset, died_at=None, death_cause=None, growth_sequence=None, **extra):
+			charset, died_at=None, death_cause=None, growth_sequence=None, birth_lat=None, birth_lon=None, **extra):
 		"""
 			creature as sent to the browser ; sequences are given in MITOSIS_BASES and sent in
 			the owner's charset (translated here, on the fly) ; extra keys (e.g. owner) are passed through
@@ -271,6 +272,8 @@ finally:
 			"name": name,
 			"birthdate": birthdate,
 			"birthplace": birthplace,
+			"birth_lat": birth_lat,	# where birthplace is (see geo.py) ; None for creatures from before that
+			"birth_lon": birth_lon,
 			"birth_sequence": birth_sequence.translate(to_charset),
 			"current_sequence": current_sequence.translate(to_charset),
 			# what the bases are styled against: the first sequence of the current length (after the last growth)
@@ -295,11 +298,12 @@ finally:
 		"""
 		def __init__(self, name, birthdate, birthplace, birth_sequence, current_sequence=None,
 				steps=0, mutations=0, forced_mutations=0, creature_id=None, symbols=db.DEFAULT_CHARSET, environment=local_environment,
-				growth_sequence=None):
+				growth_sequence=None, birth_lat=None, birth_lon=None):
 			self.id = creature_id
 			self.name = name
 			self.birthdate = birthdate
 			self.birthplace = birthplace
+			self.birth_lat, self.birth_lon = birth_lat, birth_lon
 			self.charset = symbols
 			self._to_bases = str.maketrans(symbols, MITOSIS_BASES)
 			self._from_bases = str.maketrans(MITOSIS_BASES, symbols)
@@ -337,6 +341,7 @@ finally:
 				birth_sequence=row['birth_sequence'], current_sequence=row['current_sequence'],
 				steps=row['steps'], mutations=row['mutations'], forced_mutations=row['forced_mutations'],
 				creature_id=row['id'], symbols=row['charset'], growth_sequence=row.get('growth_sequence'),
+				birth_lat=row.get('birth_lat'), birth_lon=row.get('birth_lon'),
 			)
 
 		def allow_step(self):
@@ -417,6 +422,7 @@ finally:
 				birth_sequence=self.birth_sequence, current_sequence=self.last_sequence,
 				steps=self.steps, mutations=self.mutations, forced_mutations=self.forced_mutations,
 				charset=self.charset, growth_sequence=self.growth_sequence,
+				birth_lat=self.birth_lat, birth_lon=self.birth_lon,
 			)
 
 
@@ -497,11 +503,15 @@ def is_logged_in():
 
 @app.context_processor
 async def inject_account():
-	"""every template gets the logged-in account (or None) for the common header"""
+	"""
+		every template gets the logged-in account (or None) for the common header, and whether the birthplace
+		field can suggest places (see geo.py)
+	"""
 	try:
-		return {'account': current_account()}
+		account = current_account()
 	except RuntimeError:	# no request context
-		return {'account': None}
+		account = None
+	return {'account': account, 'place_suggestions': geo.GEOCODER == 'cities'}
 
 # for broadcast messages
 connected_clients = set()
@@ -809,7 +819,20 @@ async def bestiary():
 	if not account['is_admin']:
 		for creature in creatures:
 			del creature['current_sequence'], creature['reference_sequence']
-	return await render_template('bestiary.html', creatures=creatures)
+	return await render_template('bestiary.html', creatures=creatures, geo_attribution=geo.attribution())
+
+
+@app.route('/api/places')
+async def api_places():
+	"""
+		?q=TEXT: places whose name starts with TEXT, for the birthplace field (logged-in players) ; only with the
+		bundled list (see geo.py): Nominatim's usage policy forbids suggesting as one types
+	"""
+	if not current_account():
+		return jsonify({"error": "not authenticated"}), 403
+	if geo.GEOCODER != 'cities':
+		return jsonify([])
+	return jsonify(geo.search(request.args.get('q', '')[:MAX_PLACE_LEN]))
 
 
 @app.route('/admin/users', methods=['POST'])
@@ -1250,16 +1273,29 @@ async def create_creature_from_request(owner, max_creatures, created_by=None):
 	if genome_len is None or not GENOME_LEN_MIN <= genome_len <= GENOME_LEN_MAX:
 		return jsonify({"error": f"genome length must be between {GENOME_LEN_MIN} and {GENOME_LEN_MAX}"}), 400
 
+	# a place on Earth (the Bestiary maps birthplaces), see geo.py
+	try:
+		place = await geo.locate(birthplace)
+	except geo.GeocoderUnavailable as e:
+		cprint(f"geocoder ({geo.GEOCODER}) unavailable: {e}", 'red')
+		return jsonify({"error": "birthplaces cannot be looked up right now, try again later"}), 503
+	if place is None:
+		return jsonify({"error": f"no place called {birthplace!r} is known: the birthplace must be a place on Earth"
+			+ (" (pick one of the suggestions)" if geo.GEOCODER == 'cities' else "")}), 400
+	if geo.GEOCODER == 'cities':	# the list's own name, unambiguous ; Nominatim's full names are too long to show
+		birthplace = place['name']
+
 	birth_sequence = ''.join([choice(MITOSIS_BASES) for _ in range(genome_len)])	# stored in ACGT, see db.py
 	try:
-		row = db.create_creature(owner['id'], max_creatures, name, birthdate, birthplace, birth_sequence)
+		row = db.create_creature(owner['id'], max_creatures, name, birthdate, birthplace, birth_sequence, place['lat'], place['lon'])
 	except IntegrityError:
 		return jsonify({"error": f"{owner['username']!r} already has a creature named {name!r}"}), 409
 	if row is None:
 		return jsonify({"error": f"creature limit reached ({max_creatures})"}), 403
 
 	by = f" by {created_by['username']!r}" if created_by else ''
-	cprint(f"creature {name!r} ({genome_len} pairs) created for {owner['username']!r}{by}", 'green')
+	cprint(f"creature {name!r} ({genome_len} pairs) born in {place['name']} ({place['lat']:.2f}, {place['lon']:.2f}) "
+		f"for {owner['username']!r}{by}", 'green')
 	return jsonify({
 		"status": "ok",
 		"creature": live_creature(row).dic,

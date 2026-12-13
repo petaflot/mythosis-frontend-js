@@ -176,3 +176,35 @@ function addAdminAction(div, creature, ownerId, onDone){
 	actions.append(btn, error);
 	div.querySelector('.creature-details').appendChild(actions);
 }
+
+/*
+ * a birthplace field: must name a place on Earth (see geo.py) ; with the bundled list of places, suggestions
+ * as one types (a datalist filled from /api/places)
+ */
+function attachPlaceSuggestions(input){
+	if(typeof PLACE_SUGGESTIONS === 'undefined' || !PLACE_SUGGESTIONS){
+		return;
+	}
+	const list = document.createElement('datalist');
+	list.id = `${input.id}Places`;
+	input.after(list);
+	input.setAttribute('list', list.id);
+	input.autocomplete = 'off';
+	let timer = null, asked = '';
+	input.addEventListener('input', () => {
+		clearTimeout(timer);
+		timer = setTimeout(async () => {
+			const q = input.value.trim();
+			if(q.length < 2 || q === asked){
+				return;
+			}
+			asked = q;
+			try {
+				const resp = await fetch(`/api/places?q=${encodeURIComponent(q)}`);
+				if(resp.ok && input.value.trim() === q){
+					list.replaceChildren(...(await resp.json()).map(label => Object.assign(document.createElement('option'), {value: label})));
+				}
+			} catch {}	// offline: no suggestions
+		}, 200);
+	});
+}

@@ -133,7 +133,9 @@ CREATE TABLE IF NOT EXISTS creatures (
 	user_id				INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	name				TEXT NOT NULL,
 	birthdate			TEXT NOT NULL,
-	birthplace			TEXT NOT NULL,
+	birthplace			TEXT NOT NULL,	-- a place on Earth, see geo.py
+	birth_lat			REAL,	-- its coordinates (degrees) ; NULL only for creatures from before birthplaces were located
+	birth_lon			REAL,
 	birth_sequence		BLOB NOT NULL,	-- packed, see pack()
 	birth_len			INTEGER NOT NULL,	-- bases in birth_sequence
 	current_sequence	BLOB NOT NULL,	-- last effective step, packed
@@ -393,9 +395,9 @@ def list_all_creatures():
 	"""every creature"""
 	return _creatures(conn().execute(f"{_CREATURES} ORDER BY u.username, c.id"))
 
-def create_creature(user_id, max_creatures, name, birthdate, birthplace, birth_sequence):
+def create_creature(user_id, max_creatures, name, birthdate, birthplace, birth_sequence, birth_lat=None, birth_lon=None):
 	"""
-		birth_sequence in BASES ; returns the new creature, or None when the user already has max_creatures
+		birth_sequence in BASES ; birth_lat, birth_lon: where birthplace is (see geo.py) ; returns the new creature, or None when the user already has max_creatures
 		(max_creatures=None: no limit, for admins) ;
 		raises sqlite3.IntegrityError if the name is already used by this user
 	"""
@@ -404,9 +406,11 @@ def create_creature(user_id, max_creatures, name, birthdate, birthplace, birth_s
 		if max_creatures is not None and c.execute(f"SELECT COUNT(*) FROM creatures WHERE user_id = ? AND {COUNTED}", (user_id,)).fetchone()[0] >= max_creatures:
 			return None
 		cur = c.execute("""
-			INSERT INTO creatures (user_id, name, birthdate, birthplace, birth_sequence, birth_len, current_sequence, genome_len, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		""", (user_id, name, birthdate, birthplace, packed, len(birth_sequence), packed, len(birth_sequence), _now().isoformat()))
+			INSERT INTO creatures (user_id, name, birthdate, birthplace, birth_lat, birth_lon, birth_sequence, birth_len,
+				current_sequence, genome_len, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		""", (user_id, name, birthdate, birthplace, birth_lat, birth_lon, packed, len(birth_sequence), packed, len(birth_sequence),
+			_now().isoformat()))
 		return _creature(c.execute(f"{_CREATURES} WHERE c.id = ?", (cur.lastrowid,)).fetchone())
 
 def save_creature_state(creature_id, current_sequence, steps, mutations, forced_mutations):

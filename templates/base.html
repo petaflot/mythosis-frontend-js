@@ -58,6 +58,9 @@
 </div>
 {% endblock %}
 
+<script>
+	const PLACE_SUGGESTIONS = {{ 'true' if place_suggestions else 'false' }};	// birthplace fields suggest places (see geo.py)
+</script>
 <script src="{{ url_for('static', filename='menu.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>

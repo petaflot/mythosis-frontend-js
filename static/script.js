@@ -405,6 +405,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 	 */
 	const REVERSE_GEOCODE_URL = 'https://nominatim.openstreetmap.org/reverse';
 	let birthplaceLocated = false;	// ask the browser once per page
+	// the server must find the place (see geo.py): the bundled list has English names ; raw coordinates do too
+	attachPlaceSuggestions(creatureBirthplace);	// see creatures.js
 
 	function presetBirthplace(){
 		if(birthplaceLocated || creatureBirthplace.value || !navigator.geolocation){
@@ -421,7 +423,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				try {
 					const params = new URLSearchParams({
 						format: 'jsonv2', zoom: 10, lat: latitude, lon: longitude,
-						'accept-language': navigator.language || 'en',
+						'accept-language': PLACE_SUGGESTIONS ? 'en' : (navigator.language || 'en'),
 					});
 					const resp = await fetch(`${REVERSE_GEOCODE_URL}?${params}`);
 					if(resp.ok){
