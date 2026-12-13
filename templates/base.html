@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{% block title %}Mythosis{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<!-- Three.js (MIT, see static/vendor/three/LICENSE), as ES modules: see static/globe.js (the Bestiary, and picking a
+	 birthplace that cannot be found by name, see pickPlaceOnGlobe in static/creatures.js) ; before any module -->
+<script type="importmap">
+{
+	"imports": {
+		"three": "{{ url_for('static', filename='vendor/three/three.module.min.js') }}",
+		"three/addons/lines/": "{{ url_for('static', filename='vendor/three/lines/Line2.js')|replace('Line2.js', '') }}"
+	}
+}
+</script>
 {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}page{% endblock %}">
@@ -42,7 +52,7 @@
 		<button class="menu-btn username">{{ account['username'] }} &#9662;</button>
 
 		<div class="menu-dropdown">
-			<a href="/TODO">Edit Profile</a>
+			<a href="/profile">Edit Profile</a>
 			{% if account['is_admin'] %}<a href="/admin">Admin</a>{% endif %}
 			<form method="post" action="/logout"><button type="submit">Logout</button></form>	{# POST: other sites cannot log players out #}
 		</div>
@@ -60,6 +70,10 @@
 
 <script>
 	const PLACE_SUGGESTIONS = {{ 'true' if place_suggestions else 'false' }};	// birthplace fields suggest places (see geo.py)
+	const GLOBE = {	// see static/globe.js
+		module: {{ url_for('static', filename='globe.js')|tojson }},
+		textures: {{ globe_textures|tojson }},	// the player's choice first, then smaller ones (see GLOBE_TEXTURES in serve.py)
+	};
 </script>
 <script src="{{ url_for('static', filename='menu.js') }}"></script>
 {% block scripts %}{% endblock %}

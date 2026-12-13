@@ -64,6 +64,7 @@ STR_LEN = 42
 from os import environ, path, listdir
 import db
 import geo
+import movement
 DUMMY_DEATH_RATE = float(environ.get("MYTHOSIS_DUMMY_DEATH_RATE", 0.01))	# dummy Sequence only: chance to die at each step
 DUMMY_STASIS_RATE = float(environ.get("MYTHOSIS_DUMMY_STASIS_RATE", 0.02))	# dummy Sequence only: share of sequences in stasis
 ADMIN_LOG = environ.get("MYTHOSIS_ADMIN_LOG", path.join(path.dirname(path.abspath(__file__)), "admin.log"))	# what needs an admin
@@ -261,7 +262,8 @@ except ImportError:
 
 finally:
 	def creature_dic(id, name, birthdate, birthplace, birth_sequence, current_sequence, steps, mutations, forced_mutations,
-			charset, died_at=None, death_cause=None, growth_sequence=None, birth_lat=None, birth_lon=None, **extra):
+			charset, died_at=None, death_cause=None, growth_sequence=None, birth_lat=None, birth_lon=None,
+			lat=None, lon=None, altitude=None, **extra):
 		"""
 			creature as sent to the browser ; sequences are given in MITOSIS_BASES and sent in
 			the owner's charset (translated here, on the fly) ; extra keys (e.g. owner) are passed through
@@ -274,6 +276,9 @@ finally:
 			"birthplace": birthplace,
 			"birth_lat": birth_lat,	# where birthplace is (see geo.py) ; None for creatures from before that
 			"birth_lon": birth_lon,
+			"lat": lat,	# where it is now, and how high (metres): it moves as it steps (see movement.py)
+			"lon": lon,
+			"altitude": altitude,
 			"birth_sequence": birth_sequence.translate(to_charset),
 			"current_sequence": current_sequence.translate(to_charset),
 			# what the bases are styled against: the first sequence of the current length (after the last growth)
@@ -298,12 +303,16 @@ finally:
 		"""
 		def __init__(self, name, birthdate, birthplace, birth_sequence, current_sequence=None,
 				steps=0, mutations=0, forced_mutations=0, creature_id=None, symbols=db.DEFAULT_CHARSET, environment=local_environment,
-				growth_sequence=None, birth_lat=None, birth_lon=None):
+				growth_sequence=None, birth_lat=None, birth_lon=None, lat=None, lon=None, altitude=None):
 			self.id = creature_id
 			self.name = name
 			self.birthdate = birthdate
 			self.birthplace = birthplace
-			self.birth_lat, self.birth_lon = birth_lat, birth_lon
+			self.birth_lat, self.birth_lon = birth_lat, birth_lon	# never change
+			# where it is now (see movement.py) ; at its birthplace if it never moved
+			self.lat = birth_lat if lat is None else lat
+			self.lon = birth_lon if lon is None else lon
+			self.altitude = movement.BIRTH_ALTITUDE if altitude is None else altitude
 			self.charset = symbols
 			self._to_bases = str.maketrans(symbols, MITOSIS_BASES)
 			self._from_bases = str.maketrans(MITOSIS_BASES, symbols)
@@ -342,6 +351,7 @@ finally:
 				steps=row['steps'], mutations=row['mutations'], forced_mutations=row['forced_mutations'],
 				creature_id=row['id'], symbols=row['charset'], growth_sequence=row.get('growth_sequence'),
 				birth_lat=row.get('birth_lat'), birth_lon=row.get('birth_lon'),
+				lat=row.get('lat'), lon=row.get('lon'), altitude=row.get('altitude'),
 			)
 
 		def allow_step(self):
@@ -376,6 +386,8 @@ finally:
 			after = self.last_sequence = self.active_sequence
 			self.steps += 1
 			self.mutations += sum(a != b for a, b in zip(before, after)) + abs(len(after) - len(before))
+			# every step moves it a little, as its genome says (see movement.py) ; its birthplace stays
+			self.lat, self.lon, self.altitude = movement.move(self.lat, self.lon, self.altitude, before, after)
 			return after
 
 		def combination_count(self, seq):
@@ -405,7 +417,8 @@ finally:
 		def save(self, previous_sequence = None):
 			"""persist last effective step sequence (ACGT, packed by db) and counters"""
 			if self.id is not None:
-				db.save_creature_state(self.id, self.last_sequence, self.steps, self.mutations, self.forced_mutations)
+				db.save_creature_state(self.id, self.last_sequence, self.steps, self.mutations, self.forced_mutations,
+					self.lat, self.lon, self.altitude)
 			if previous_sequence is not None:
 				self.previous_sequence = previous_sequence
 
@@ -423,6 +436,7 @@ finally:
 				steps=self.steps, mutations=self.mutations, forced_mutations=self.forced_mutations,
 				charset=self.charset, growth_sequence=self.growth_sequence,
 				birth_lat=self.birth_lat, birth_lon=self.birth_lon,
+				lat=self.lat, lon=self.lon, altitude=self.altitude,
 			)
 
 
@@ -511,7 +525,29 @@ async def inject_account():
 		account = current_account()
 	except RuntimeError:	# no request context
 		account = None
-	return {'account': account, 'place_suggestions': geo.GEOCODER == 'cities'}
+	return {'account': account, 'place_suggestions': geo.GEOCODER == 'cities', 'globe_textures': globe_textures(account)}
+
+
+"""
+	the Earth's image on globes (see static/globe.js), NASA's Blue Marble Next Generation, January 2004
+	(world.200401.3x21600x10800.jpg, resized) ; a player's preference (profile page). WebGL cannot use images wider
+	than the graphics card's maximum texture size: the browser then takes the next smaller one
+"""
+GLOBE_TEXTURES = {	# key -> (file in static/, width, description) ; smallest first
+	'standard': ('maps/bluemarble-200401.jpg', 5400, "standard: 5400 × 2700 pixels (about 7 km per pixel), 1.9 MB"),
+	'high': ('maps/bluemarble-200401-10800.jpg', 10800, "high: 10800 × 5400 pixels (3.7 km per pixel), 6.2 MB"),
+	'highest': ('maps/bluemarble-200401-16384.jpg', 16384, "highest: 16384 × 8192 pixels (2.4 km per pixel), 12 MB ; "
+		"needs a graphics card that takes 16384-pixel textures"),
+}
+
+
+def globe_textures(account):
+	"""for the page: [{url, width}] from the account's choice down to the smallest, the browser takes the first it can"""
+	keys = list(GLOBE_TEXTURES)
+	chosen = (account and account['globe_texture']) if account else None
+	top = keys.index(chosen) if chosen in GLOBE_TEXTURES else 0
+	return [{'url': url_for('static', filename=GLOBE_TEXTURES[key][0]), 'width': GLOBE_TEXTURES[key][1]}
+		for key in reversed(keys[:top + 1])]
 
 # for broadcast messages
 connected_clients = set()
@@ -560,7 +596,7 @@ except ImportError:
 """
 	BROADCAST-RELATED FUNCTIONS AND ROUTES
 """
-from asyncio import sleep as asleep, create_task, CancelledError
+from asyncio import sleep as asleep, create_task, CancelledError, get_running_loop
 from json import dumps as json_dumps, loads as json_loads
 from urllib.parse import urlparse
 async def broadcast():
@@ -685,6 +721,7 @@ async def play_autogol():
 		can_destroy=bool(user['can_destroy']),
 		can_slaughter=bool(user['can_slaughter']),
 		is_god=bool(user['is_god']),
+		record_paths=bool(user['record_paths']),	# see recordPathPoint in script.js
 		steps_per_second=MAX_STEPS_PER_SECOND,
 		charset=user['charset'],
 		genome_len_min=GENOME_LEN_MIN,
@@ -815,11 +852,26 @@ async def bestiary():
 	if not account:
 		return redirect(url_for('login_pre'))
 
-	creatures = [creature_dic(**row) for row in db.list_all_creatures()]
-	if not account['is_admin']:
-		for creature in creatures:
-			del creature['current_sequence'], creature['reference_sequence']
-	return await render_template('bestiary.html', creatures=creatures, geo_attribution=geo.attribution())
+	creatures = [bestiary_row(row, account['is_admin']) for row in db.list_all_creatures()]
+	return await render_template('bestiary.html', creatures=creatures, geo_attribution=geo.attribution(),
+		record_paths=bool(account['record_paths']))
+
+
+@app.route('/api/bestiary')
+async def api_bestiary():
+	"""every creature, as on the Bestiary page: for an open page to catch up (see static/bestiary.js)"""
+	account = current_account()
+	if not account:
+		return jsonify({"error": "not authenticated"}), 403
+	return jsonify([bestiary_row(row, account['is_admin']) for row in db.list_all_creatures()])
+
+
+def bestiary_row(row, is_admin):
+	"""a creature (db row) as the Bestiary shows it: without its current sequence (and reference) but for admins"""
+	creature = creature_dic(**row)
+	if not is_admin:
+		del creature['current_sequence'], creature['reference_sequence']
+	return creature
 
 
 @app.route('/api/places')
@@ -885,6 +937,43 @@ async def admin_create_user():
 
 MAX_PERSON_NAME_LEN = 64
 EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")	# a sanity check, not a proof the address works
+
+
+"""
+	PROFILE: what players set for themselves
+"""
+@app.route('/profile', methods=['GET'])
+async def profile_page():
+	account = current_account()
+	if not account:
+		return redirect(url_for('login_pre'))
+	return await render_template('profile.html', max_person_name_len=MAX_PERSON_NAME_LEN,
+		textures={key: description for key, (_, _, description) in GLOBE_TEXTURES.items()})
+
+
+@app.route('/profile', methods=['POST'])
+async def profile_save():
+	"""
+		first and last name, whether the play page records the creatures' paths (in the browser, see script.js), and
+		the globe's image
+	"""
+	account = current_account()
+	if not account:
+		return redirect(url_for('login_pre'))
+	form = await request.form
+	first_name = (form.get('first_name') or '').strip() or None
+	last_name = (form.get('last_name') or '').strip() or None
+	record_paths = form.get('record_paths') == 'on'
+	globe_texture = form.get('globe_texture') or 'standard'
+	if globe_texture not in GLOBE_TEXTURES:
+		await flash("Unknown globe image.", 'error')
+	elif any(len(name) > MAX_PERSON_NAME_LEN for name in (first_name, last_name) if name):
+		await flash(f"First and last names must be at most {MAX_PERSON_NAME_LEN} characters long.", 'error')
+	else:
+		db.set_profile(account['id'], first_name, last_name, record_paths, globe_texture)
+		await flash("Profile saved.", 'ok')
+	return redirect(url_for('profile_page'))
+
 EMAIL_MAX_LEN = 254
 
 
@@ -1273,17 +1362,29 @@ async def create_creature_from_request(owner, max_creatures, created_by=None):
 	if genome_len is None or not GENOME_LEN_MIN <= genome_len <= GENOME_LEN_MAX:
 		return jsonify({"error": f"genome length must be between {GENOME_LEN_MIN} and {GENOME_LEN_MAX}"}), 400
 
-	# a place on Earth (the Bestiary maps birthplaces), see geo.py
-	try:
-		place = await geo.locate(birthplace)
-	except geo.GeocoderUnavailable as e:
-		cprint(f"geocoder ({geo.GEOCODER}) unavailable: {e}", 'red')
-		return jsonify({"error": "birthplaces cannot be looked up right now, try again later"}), 503
-	if place is None:
-		return jsonify({"error": f"no place called {birthplace!r} is known: the birthplace must be a place on Earth"
-			+ (" (pick one of the suggestions)" if geo.GEOCODER == 'cities' else "")}), 400
-	if geo.GEOCODER == 'cities':	# the list's own name, unambiguous ; Nominatim's full names are too long to show
-		birthplace = place['name']
+	# a place on Earth (the Bestiary maps birthplaces), see geo.py ; when the name cannot be resolved, the player
+	# picks the spot on a globe: the request then carries its coordinates, and the name stays as typed
+	picked = data.get("birth_lat"), data.get("birth_lon")
+	if picked != (None, None):
+		try:
+			lat, lon = (float(v) for v in picked)
+		except (TypeError, ValueError):
+			lat = lon = float('nan')
+		if not (-90 <= lat <= 90 and -180 <= lon <= 180):	# NaN fails too
+			return jsonify({"error": "invalid birthplace coordinates"}), 400
+		place = {"name": birthplace, "lat": lat, "lon": lon}
+	else:
+		try:
+			place = await geo.locate(birthplace)
+		except geo.GeocoderUnavailable as e:
+			cprint(f"geocoder ({geo.GEOCODER}) unavailable: {e}", 'red')
+			return jsonify({"error": "birthplaces cannot be looked up right now: pick it on the globe",
+				"pick_on_globe": True}), 503
+		if place is None:
+			return jsonify({"error": f"no place called {birthplace!r} is known: pick it on the globe"
+				+ (" (or one of the suggestions)" if geo.GEOCODER == 'cities' else ""), "pick_on_globe": True}), 400
+		if geo.GEOCODER == 'cities':	# the list's own name, unambiguous ; Nominatim's full names are too long to show
+			birthplace = place['name']
 
 	birth_sequence = ''.join([choice(MITOSIS_BASES) for _ in range(genome_len)])	# stored in ACGT, see db.py
 	try:
@@ -1555,6 +1656,67 @@ async def grow_creature(account, creature, side):
 		f"({len(creature.last_sequence)} bases)", 'green')
 	await websocket.send(json_dumps({'type': 'creature_stats', **creature.dic, 'just_grown': side}))	# 'left' or 'right'
 	await broadcast_event(f"{account['username']}'s {creature.name} grew to {len(creature.last_sequence)} bases.")
+
+
+"""
+	THE BESTIARY, LIVE: every creature written to (see db.creature_listeners) is sent to every open Bestiary page,
+	gathered over BESTIARY_BATCH seconds: {type: 'creatures', creatures: [rows as on the page], removed: [ids]}
+"""
+BESTIARY_BATCH = .5
+bestiary_watchers = {}	# websocket -> is_admin (when it connected)
+bestiary_changes = {}	# creature id -> removed, waiting for the next batch
+bestiary_flush_task = None
+
+
+def on_creature_change(creature_id, removed):
+	global bestiary_flush_task
+	if not bestiary_watchers:
+		return
+	bestiary_changes[creature_id] = removed
+	try:
+		running = get_running_loop()
+	except RuntimeError:	# outside the server (e.g. the command line)
+		return
+	if bestiary_flush_task is None or bestiary_flush_task.done():
+		bestiary_flush_task = running.create_task(flush_bestiary())
+
+db.creature_listeners.append(on_creature_change)
+
+
+async def flush_bestiary():
+	await asleep(BESTIARY_BATCH)
+	changes = dict(bestiary_changes)
+	bestiary_changes.clear()
+	rows = db.get_creatures_by_id([i for i, removed in changes.items() if not removed])
+	removed = [i for i, gone in changes.items() if gone or i not in rows]	# gone meanwhile too
+	views = {}	# is_admin -> message
+	for client, is_admin in list(bestiary_watchers.items()):
+		if is_admin not in views:
+			views[is_admin] = json_dumps({'type': 'creatures', 'removed': removed,
+				'creatures': [bestiary_row(row, is_admin) for row in rows.values()]})
+		try:
+			await client.send(views[is_admin])
+		except Exception:
+			bestiary_watchers.pop(client, None)
+
+
+@app.websocket('/ws/bestiary')
+async def ws_bestiary():
+	"""an open Bestiary page: receives creature updates (see flush_bestiary) ; sends nothing"""
+	account = current_account(websocket.cookies)
+	if not account:
+		return
+	origin = websocket.headers.get('Origin')	# see ws_play
+	if origin and urlparse(origin).netloc != websocket.host:
+		cprint(f"websocket refused: foreign origin {origin!r}", 'red')
+		return
+	client = websocket._get_current_object()
+	bestiary_watchers[client] = bool(account['is_admin'])
+	try:
+		while True:
+			await websocket.receive()	# until it closes (the server then cancels this)
+	finally:
+		bestiary_watchers.pop(client, None)
 
 
 @app.websocket('/ws')

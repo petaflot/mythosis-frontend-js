@@ -53,6 +53,10 @@ function creatureStatus(creature){
 }
 
 function creatureInfoTable(creature){
+	// where it is now (it moves as it steps, see movement.py), and how high
+	const position = creature.lat === null || creature.lat === undefined ? "" :
+			"<tr><td>Position</td><td>"+formatPosition(creature.lat, creature.lon)+"</td></tr>"+
+			"<tr><td>Altitude</td><td>"+Math.round(creature.altitude ?? 0).toLocaleString()+" m</td></tr>";
 	const len = creature.genome_len ?? creature.current_sequence?.length ?? creature.birth_sequence?.length ?? 'n/c';
 	const death = creature.dead ?
 			"<tr class='death'><td>Deceased</td><td>"+formatTimestamp(creature.died_at)+
@@ -62,12 +66,18 @@ function creatureInfoTable(creature){
 			death+
 			"<tr><td>Genome length</td><td>"+escapeHtml(creature.chromosomes ?? 1)+" x "+escapeHtml(len)+"</td></tr>"+
 			"<tr><td>Birthplace</td><td>"+escapeHtml(creature.birthplace)+"</td></tr>"+
+			position+
 			"<tr><td>Creature age</td><td>"+creatureAge(creature.birthdate)+"</td></tr>"+
 			"<tr><td>Birthdate</td><td>"+escapeHtml(creature.birthdate)+"</td></tr>"+
 			"<tr><td>Lifetime step count</td><td>"+escapeHtml(creature.steps ?? 'n/c')+"</td></tr>"+
 			"<tr><td>Total mutation count</td><td>"+escapeHtml(creature.mutations ?? 'n/c')+"</td></tr>"+
 			"<tr><td>Forced mutation count</td><td>"+escapeHtml(creature.forced_mutations ?? 'n/c')+"</td></tr>"+
 		"</table>";
+}
+
+// "46.2069° N, 6.1357° E"
+function formatPosition(lat, lon){
+	return `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}° ${lon < 0 ? 'W' : 'E'}`;
 }
 
 /*
@@ -88,13 +98,20 @@ function seededRandom(str){
 	};
 }
 
+function avatarRandom(creature){
+	return seededRandom([creature.name, creature.birthdate, creature.birthplace, creature.birth_sequence].join('|'));
+}
+
+// the hue of a creature's avatar (0-359), e.g. for its markers on the Bestiary globe
+function creatureHue(creature){
+	return Math.floor(avatarRandom(creature)()*360);
+}
+
 function creatureIcon(creature){
-	const rand = seededRandom(
-		[creature.name, creature.birthdate, creature.birthplace, creature.birth_sequence].join('|')
-	);
+	const rand = avatarRandom(creature);
 	const size = 7;
 	const half = Math.ceil(size / 2);	// columns drawn, the rest is mirrored
-	const hue = Math.floor(rand()*360);
+	const hue = Math.floor(rand()*360);	// as creatureHue
 	let cells = '';
 	for(let y = 0; y < size; y++){
 		for(let x = 0; x < half; x++){
@@ -207,4 +224,78 @@ function attachPlaceSuggestions(input){
 			} catch {}	// offline: no suggestions
 		}, 200);
 	});
+}
+
+/*
+ * a birthplace that cannot be found by name: the player clicks it on a globe (see static/globe.js, loaded only then) ;
+ * resolves to {lat, lon}, or null if cancelled (or if the globe cannot be shown)
+ */
+async function pickPlaceOnGlobe(placeName){
+	let Globe;
+	try {
+		({Globe} = await import(GLOBE.module));
+	} catch(e){
+		console.error("globe:", e);
+		return null;
+	}
+	const dialog = document.createElement('div');
+	dialog.className = 'dialog place-picker';
+	dialog.innerHTML = `<div class="dialog-content">
+		<h2></h2>
+		<p class="hint">Drag to turn the Earth, wheel to zoom, click where it is.</p>
+		<div class="globe"></div>
+		<p class="place-picker-choice">No place chosen yet.</p>
+		<div class="dialog-buttons">
+			<button type="button" class="place-picker-ok" disabled>Born here</button>
+			<button type="button" class="place-picker-cancel">Cancel</button>
+		</div>
+	</div>`;
+	dialog.querySelector('h2').textContent = `Where is ${placeName}?`;
+	document.body.appendChild(dialog);
+	const choice = dialog.querySelector('.place-picker-choice');
+	const ok = dialog.querySelector('.place-picker-ok');
+	let picked = null, globe;
+	try {
+		globe = new Globe(dialog.querySelector('.globe'), {
+			textures: GLOBE.textures,
+			onPlacePick: (lat, lon) => {
+				picked = {lat, lon};
+				globe.setMarkers([{lat, lon, color: '#00ff00'}], {layer: 'picked', size: 10});
+				choice.textContent = `${placeName}: ${formatPosition(lat, lon)}`;
+				ok.disabled = false;
+			},
+		});
+	} catch(e){	// no WebGL
+		console.error("globe:", e);
+		dialog.remove();
+		return null;
+	}
+	return new Promise(resolve => {
+		const close = result => { dialog.remove(); resolve(result); };	// the globe goes with its canvas
+		ok.onclick = () => close(picked);
+		dialog.querySelector('.place-picker-cancel').onclick = () => close(null);
+	});
+}
+
+/*
+ * POST a new creature (body: {name, birthplace, ...}) ; when the server cannot place the birthplace, the player picks
+ * it on a globe and it is sent again with those coordinates. Resolves to [response, its JSON] (the last one sent)
+ */
+async function postNewCreature(url, body){
+	for(;;){
+		const resp = await fetch(url, {
+			method: 'POST',
+			headers: {'Content-Type': 'application/json'},
+			body: JSON.stringify(body),
+		});
+		const result = await resp.json().catch(() => ({}));
+		if(resp.ok || !result.pick_on_globe || body.birth_lat !== undefined){
+			return [resp, result];
+		}
+		const spot = await pickPlaceOnGlobe(body.birthplace);
+		if(!spot){
+			return [resp, result];	// cancelled: the server's error stands
+		}
+		body = {...body, birth_lat: spot.lat, birth_lon: spot.lon};
+	}
 }

@@ -54,16 +54,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
 	document.getElementById('acCreateBtn').onclick = async () => {
 		acError.textContent = '';
-		const resp = await fetch(`/api/admin/users/${userId}/creatures`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				name: acName.value,
-				birthplace: acBirthplace.value,
-				genome_len: Number(acGenomeLen.value),
-			}),
+		const [resp, data] = await postNewCreature(`/api/admin/users/${userId}/creatures`, {	// see creatures.js
+			name: acName.value,
+			birthplace: acBirthplace.value,
+			genome_len: Number(acGenomeLen.value),
 		});
-		const data = await resp.json().catch(() => ({}));
 		if(!resp.ok){
 			acError.textContent = data.error || `creation failed (${resp.status})`;
 			return;

@@ -328,6 +328,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					refreshPlayerStats();
 				}
 				Object.assign(activeCreature, data);
+				recordPath(activeCreature);	// after a step: where it went
 				if(display){	// an extension's: the sequence sent, then the step's result
 					addNewLine(display.sentLine, {sent: true});
 				}
@@ -467,18 +468,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 			text: creatureText.value
 		};
 
-		const resp = await fetch(
-			'/api/creatures/create',
-			{
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json'
-				},
-				body: JSON.stringify(payload)
-			}
-		);
-
-		const result = await resp.json().catch(() => ({}));
+		// a birthplace not found by name is picked on a globe (see creatures.js)
+		const [resp, result] = await postNewCreature('/api/creatures/create', payload);
 
 		if(!resp.ok){
 			creatureError.textContent = result.error || `creation failed (${resp.status})`;
@@ -1094,6 +1085,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 		renderCreatureInfo();
 	}
 
+	// its path, in this browser (see static/paths.js), unless the player turned that off on their profile
+	function recordPath(creature){
+		if(RECORD_PATHS){
+			PathStore.record(USER_ID, creature);
+		}
+	}
+
 	function unloadCreature(){
 		stopAuto();
 		activeCreature = null;
@@ -1120,6 +1118,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			});
 		}
 		activeCreature = creature;
+		recordPath(creature);	// where it is now (a gap in its path if it stepped elsewhere)
 
 		// letting server know the creature name
 		const resp = await fetch(

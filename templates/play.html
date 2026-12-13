@@ -207,8 +207,11 @@
 	const CAN_SLAUGHTER = {{ 'true' if can_slaughter else 'false' }};	// enforced by the server too
 	const STEPS_PER_SECOND = {{ steps_per_second|tojson }};	// server-side rate limit (serve.py --steps-per-second)
 	const CHARSET = {{ charset|tojson }};	// the account's bases, in the roles of A, C, G, T (see db.py)
+	const USER_ID = {{ account['id'] }};
+	const RECORD_PATHS = {{ 'true' if record_paths else 'false' }};	// preference (profile page): see static/paths.js
 </script>
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>
+<script src="{{ url_for('static', filename='paths.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 <script src="{{ url_for('static', filename='visualizations.js') }}"></script>
 <script src="{{ url_for('static', filename='timechart.js') }}"></script>

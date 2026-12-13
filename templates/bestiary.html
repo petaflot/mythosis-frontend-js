@@ -1,27 +1,25 @@
 {% extends "base.html" %}
 {% block title %}Mythosis - Bestiary{% endblock %}
 
-{% block head %}
-<!-- Three.js (MIT, see static/vendor/three/LICENSE), as ES modules: see static/globe.js -->
-<script type="importmap">
-{
-	"imports": {
-		"three": "{{ url_for('static', filename='vendor/three/three.module.min.js') }}",
-		"three/addons/controls/OrbitControls.js": "{{ url_for('static', filename='vendor/three/OrbitControls.js') }}"
-	}
-}
-</script>
-{% endblock %}
+
 
 {% block content %}
-<h2>Bestiary ({{ creatures|length }})</h2>
+<h2>Bestiary (<span id="creatureCount">{{ creatures|length }}</span>)</h2>
 <p>
-	Every creature of every player, living or deceased ; click a name for its details.
+	Every creature of every player, living or deceased, as they move ; click a name for its details.
+	<span id="liveStatus" class="hint"></span>
 </p>
 
-<!-- birthplaces (see static/bestiary.js): drag to turn, wheel to zoom, a marker for who was born there -->
-<div class="globe" id="globe" data-texture="{{ url_for('static', filename='maps/bluemarble-200401.jpg') }}"
-	title="Drag to turn the Earth, wheel to zoom ; click a marker to see who was born there"></div>
+<!-- birthplaces (green, grey once all born there are deceased), where creatures are now (the hue of their avatar),
+	 where your own were before, as recorded in this browser (greyer the older) ; see static/bestiary.js.
+	 Drag to turn, wheel to zoom -->
+<div class="globe" id="globe"
+	title="Drag to turn the Earth, wheel to zoom ; click a marker for its creatures"></div>
+<p class="globe-legend">
+	<span><span class="legend-birth">&#9679;</span> birthplace</span>
+	<span><span class="legend-position">&#11044;</span> where a creature is now, in the colour of its avatar</span>
+	<span><span class="legend-trail">&#9679;&#9679;&#9679;</span> where yours were before, greyer the older (recorded in this browser)</span>
+</p>
 <p class="globe-credits">
 	<span id="globeNote"></span>
 	Earth: <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/">NASA Blue Marble</a> (January 2004) ;
@@ -32,26 +30,12 @@
 <table class="admin-table sortable" id="creaturesTable">
 	<thead>
 		<tr>
-			<th>Name</th><th title="alive (&#9829;) or deceased (&dagger;)">Status</th><th>Age</th><th>Birthplace</th><th>Genome length</th>
+			<th>Name</th><th title="alive (&#9829;) or deceased (&dagger;)">Status</th><th>Age</th><th>Birthplace</th><th title="where it is now, and how high">Position</th><th>Genome length</th>
 			<th>Steps</th><th>Total mutations</th><th>Forced mutations</th><th>Owner</th>
 		</tr>
 	</thead>
 	<tbody>
-	{% for c in creatures %}
-		<tr{% if c['dead'] %} class="dead" title="deceased"{% endif %}>
-			<td><a href="#" class="creature-link" data-index="{{ loop.index0 }}">{{ c['name'] }}</a></td>
-			{% if c['dead'] %}<td class="status" data-sort="1" title="deceased">&dagger;</td>{% else %}<td class="status" data-sort="0" title="alive">&#9829;</td>{% endif %}
-			<td data-birthdate="{{ c['birthdate'] }}"></td>
-			<td>{{ c['birthplace'] }}</td>
-			<td data-sort="{{ c['genome_len'] }}">{{ c['chromosomes'] }} x {{ c['genome_len'] }}</td>
-			<td>{{ c['steps'] }}</td>
-			<td>{{ c['mutations'] }}</td>
-			<td>{{ c['forced_mutations'] }}</td>
-			<td>{{ c['owner'] }}</td>
-		</tr>
-	{% else %}
-		<tr class="nosort"><td colspan="9">No creatures yet.</td></tr>
-	{% endfor %}
+	<!-- rows: see static/bestiary.js (they change live) -->
 	</tbody>
 </table>
 
@@ -73,8 +57,11 @@
 <script>
 	const CREATURES = {{ creatures|tojson }};	// the table, in server order (rows carry their index)
 	const IS_ADMIN = {{ 'true' if account['is_admin'] else 'false' }};	// enforced by the server too
+	const USER_ID = {{ account['id'] }};	// own creatures: their paths, kept in this browser (see static/paths.js)
+	const RECORD_PATHS = {{ 'true' if record_paths else 'false' }};	// ... also as they move while this page is open
 </script>
 <script src="{{ url_for('static', filename='creatures.js') }}"></script>
+<script src="{{ url_for('static', filename='paths.js') }}"></script>
 <script src="{{ url_for('static', filename='sortable.js') }}"></script>
 <script type="module" src="{{ url_for('static', filename='bestiary.js') }}"></script>
 {% endblock %}

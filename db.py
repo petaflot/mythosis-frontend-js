@@ -19,6 +19,7 @@ import secrets
 import string
 from os import environ, path
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 
 DB_PATH = environ.get("MYTHOSIS_DB", path.join(path.dirname(path.abspath(__file__)), "mythosis.db"))
 # score of a new account: steps cost score (see spend_score), stasis discoveries earn some (see record_stasis)
@@ -115,6 +116,8 @@ CREATE TABLE IF NOT EXISTS users (
 	charset			TEXT NOT NULL DEFAULT 'RSQT',	-- bases of the user's creatures, see DEFAULT_CHARSET
 	credits			INTEGER NOT NULL DEFAULT 0,	-- game credits (see rules.html) ; stasis discoveries earn some
 	score			INTEGER NOT NULL DEFAULT 0,	-- earned by stasis discoveries, spent by steps (see START_SCORE)
+	record_paths	INTEGER NOT NULL DEFAULT 1,	-- preference: the play page keeps its creatures' paths in the browser
+	globe_texture	TEXT NOT NULL DEFAULT 'standard',	-- preference: the Earth's image on globes (see GLOBE_TEXTURES in serve.py)
 	first_name		TEXT,
 	last_name		TEXT,
 	email			TEXT,
@@ -136,6 +139,9 @@ CREATE TABLE IF NOT EXISTS creatures (
 	birthplace			TEXT NOT NULL,	-- a place on Earth, see geo.py
 	birth_lat			REAL,	-- its coordinates (degrees) ; NULL only for creatures from before birthplaces were located
 	birth_lon			REAL,
+	lat					REAL,	-- where it is now: from its birthplace, it moves as it steps (see movement.py)
+	lon					REAL,
+	altitude			REAL,	-- metres ; 0 at birth
 	birth_sequence		BLOB NOT NULL,	-- packed, see pack()
 	birth_len			INTEGER NOT NULL,	-- bases in birth_sequence
 	current_sequence	BLOB NOT NULL,	-- last effective step, packed
@@ -280,6 +286,12 @@ def set_max_creatures(user_id, max_creatures):
 	with conn() as c:
 		c.execute("UPDATE users SET max_creatures = ? WHERE id = ?", (int(max_creatures), user_id))
 
+def set_profile(user_id, first_name, last_name, record_paths, globe_texture):
+	"""what a player sets on their profile page (names None: not given)"""
+	with conn() as c:
+		c.execute("UPDATE users SET first_name = ?, last_name = ?, record_paths = ?, globe_texture = ? WHERE id = ?",
+			(first_name, last_name, int(bool(record_paths)), globe_texture, user_id))
+
 def admin_exists():
 	return conn().execute("SELECT 1 FROM users WHERE is_admin = 1 LIMIT 1").fetchone() is not None
 
@@ -395,6 +407,31 @@ def list_all_creatures():
 	"""every creature"""
 	return _creatures(conn().execute(f"{_CREATURES} ORDER BY u.username, c.id"))
 
+"""
+	creatures changed: each function below that writes one tells the listeners, once its transaction is committed,
+	listener(creature_id, removed) ; see serve.py (the Bestiary's live updates)
+"""
+creature_listeners = []
+
+def _notifies(which):
+	"""decorator: which(args, result) -> (creature_id, removed), or None when nothing changed"""
+	def decorate(f):
+		@wraps(f)
+		def wrapper(*args, **kwargs):
+			result = f(*args, **kwargs)	# committed on return (the with block)
+			if (change := which(args, result)) is not None:
+				for listener in creature_listeners:
+					try:
+						listener(*change)
+					except Exception as e:	# a listener's trouble is not the writer's
+						print(f"creature listener failed: {e!r}")
+			return result
+		return wrapper
+	return decorate
+
+_CHANGED = lambda args, result: (args[0], False)	# by creature id, always
+
+@_notifies(lambda args, result: None if result is None else (result['id'], False))
 def create_creature(user_id, max_creatures, name, birthdate, birthplace, birth_sequence, birth_lat=None, birth_lon=None):
 	"""
 		birth_sequence in BASES ; birth_lat, birth_lon: where birthplace is (see geo.py) ; returns the new creature, or None when the user already has max_creatures
@@ -406,33 +443,38 @@ def create_creature(user_id, max_creatures, name, birthdate, birthplace, birth_s
 		if max_creatures is not None and c.execute(f"SELECT COUNT(*) FROM creatures WHERE user_id = ? AND {COUNTED}", (user_id,)).fetchone()[0] >= max_creatures:
 			return None
 		cur = c.execute("""
-			INSERT INTO creatures (user_id, name, birthdate, birthplace, birth_lat, birth_lon, birth_sequence, birth_len,
-				current_sequence, genome_len, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		""", (user_id, name, birthdate, birthplace, birth_lat, birth_lon, packed, len(birth_sequence), packed, len(birth_sequence),
-			_now().isoformat()))
+			INSERT INTO creatures (user_id, name, birthdate, birthplace, birth_lat, birth_lon, lat, lon, altitude,
+				birth_sequence, birth_len, current_sequence, genome_len, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		""", (user_id, name, birthdate, birthplace, birth_lat, birth_lon, birth_lat, birth_lon, 0.0,
+			packed, len(birth_sequence), packed, len(birth_sequence), _now().isoformat()))
 		return _creature(c.execute(f"{_CREATURES} WHERE c.id = ?", (cur.lastrowid,)).fetchone())
 
-def save_creature_state(creature_id, current_sequence, steps, mutations, forced_mutations):
-	"""current_sequence in BASES"""
+@_notifies(_CHANGED)
+def save_creature_state(creature_id, current_sequence, steps, mutations, forced_mutations, lat=None, lon=None, altitude=None):
+	"""current_sequence in BASES ; lat, lon, altitude: where it is now (None: unchanged)"""
 	with conn() as c:
 		c.execute("""
-			UPDATE creatures SET current_sequence = ?, genome_len = ?, steps = ?, mutations = ?, forced_mutations = ?
+			UPDATE creatures SET current_sequence = ?, genome_len = ?, steps = ?, mutations = ?, forced_mutations = ?,
+				lat = COALESCE(?, lat), lon = COALESCE(?, lon), altitude = COALESCE(?, altitude)
 			WHERE id = ?
-		""", (pack(current_sequence), len(current_sequence), steps, mutations, forced_mutations, creature_id))
+		""", (pack(current_sequence), len(current_sequence), steps, mutations, forced_mutations, lat, lon, altitude, creature_id))
 
+@_notifies(_CHANGED)
 def set_creature_sequence(creature_id, current_sequence):
 	"""god mode: replace a creature's current sequence (in BASES), counters unchanged"""
 	with conn() as c:
 		c.execute("UPDATE creatures SET current_sequence = ?, genome_len = ? WHERE id = ?",
 			(pack(current_sequence), len(current_sequence), creature_id))
 
+@_notifies(_CHANGED)
 def save_creature_growth(creature_id, growth_sequence):
 	"""a creature grew (after a stasis): growth_sequence (in BASES) is its first sequence of this length"""
 	with conn() as c:
 		c.execute("UPDATE creatures SET growth_sequence = ?, growth_len = ? WHERE id = ?",
 			(pack(growth_sequence), len(growth_sequence), creature_id))
 
+@_notifies(lambda args, result: (args[0], False) if result else None)
 def kill_creature(creature_id, cause):
 	"""a living creature died: it goes to the Sematary ; returns False if it already was there"""
 	with conn() as c:
@@ -532,6 +574,7 @@ def list_stasis_discoveries():
 		"found_at": row['found_at'],
 	} for row in rows]
 
+@_notifies(lambda args, result: None if result is None else (result, True))
 def destroy_creature(user_id, name):
 	"""delete one of the user's deceased creatures ; returns its id, or None"""
 	with conn() as c:

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Mythosis - Profile{% endblock %}
+
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+	{% for category, message in messages %}
+		<p class="flash flash-{{ category }}">{{ message }}</p>
+	{% endfor %}
+{% endwith %}
+
+<div class="card">
+	<h2>Profile of {{ account['username'] }}</h2>
+
+	<form method="post" action="/profile" class="form">
+		<label>First name <small>(optional)</small>
+			<input type="text" name="first_name" maxlength="{{ max_person_name_len }}" autocomplete="given-name" value="{{ account['first_name'] or '' }}">
+		</label>
+		<label>Last name <small>(optional)</small>
+			<input type="text" name="last_name" maxlength="{{ max_person_name_len }}" autocomplete="family-name" value="{{ account['last_name'] or '' }}">
+		</label>
+		{% if account['email'] %}<p class="hint">E-mail: {{ account['email'] }} <small>(an admin can change it)</small></p>{% endif %}
+		<label class="checkbox">
+			<input type="checkbox" name="record_paths"{% if account['record_paths'] %} checked{% endif %}>
+			Record my creatures' paths <small>(where they went, step by step: kept in this browser only, see below)</small>
+		</label>
+		<label>Globe image <small>(Bestiary, and picking a birthplace: sharper when zoomed in, slower to load)</small>
+			<select name="globe_texture">
+				{% for key, description in textures.items() %}
+				<option value="{{ key }}"{% if account['globe_texture'] == key %} selected{% endif %}>{{ description }}</option>
+				{% endfor %}
+			</select>
+		</label>
+		<button type="submit">Save</button>
+	</form>
+</div>
+
+<!-- paths stored in this browser (see static/paths.js): the server does not keep them -->
+<div class="card">
+	<h2>Paths in this browser</h2>
+	<p id="pathUsage">…</p>
+	<button id="forgetPathsBtn" type="button">Forget them</button>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='paths.js') }}"></script>
+<script>
+	(() => {
+		const USER_ID = {{ account['id'] }};
+		const usageText = document.getElementById('pathUsage');
+		const forgetBtn = document.getElementById('forgetPathsBtn');
+		function showUsage(){
+			const u = PathStore.usage(USER_ID);
+			usageText.textContent = u.creatures
+				? `${u.points.toLocaleString()} points for ${u.creatures} creature${u.creatures > 1 ? 's' : ''} (${(u.bytes / 1024).toFixed(0)} KiB).`
+				: 'None.';
+			forgetBtn.disabled = !u.creatures;
+		}
+		forgetBtn.onclick = () => {
+			if(confirm("Forget every path stored in this browser for your creatures? This cannot be undone.")){
+				PathStore.forget(USER_ID);
+				showUsage();
+			}
+		};
+		showUsage();
+	})();
+</script>
+{% endblock %}
